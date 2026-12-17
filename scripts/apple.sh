@@ -23,6 +23,13 @@ if [[ -n "$triple" ]]; then
     args+=(--target "$triple")
     export IPHONEOS_DEPLOYMENT_TARGET=17.0
 fi
+if [[ "$platform" == device && -n "${IOS_TEAM:-}" ]]; then
+    if [[ -n "${IOS_PROFILE:-}${IOS_SIGN_IDENTITY:-}" ]]; then
+        echo "Use IOS_TEAM alone for automatic signing or IOS_PROFILE and IOS_SIGN_IDENTITY for manual signing." >&2
+        exit 2
+    fi
+    : "${DEVICE_ID:?Set DEVICE_ID to the target iPhone hardware UDID for automatic signing}"
+fi
 cargo build "${args[@]}"
 target="${CARGO_TARGET_DIR:-target}"
 app="$target/apple/$platform/$profile/AeroBoard.app"
@@ -31,6 +38,15 @@ stage="$(mktemp -d "${TMPDIR:-/tmp}/aeroboard.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 out="$stage/AeroBoard.app"
 plutil -lint apple/Info.plist
+if [[ "$platform" != mac ]]; then
+    mkdir -p "$out"
+    plist="$out/Info.plist"
+    cp apple/Info.plist "$plist"
+    plutil -insert UILaunchScreen -json '{}' "$plist"
+    plutil -insert UIApplicationSceneManifest -json '{"UIApplicationSupportsMultipleScenes":false}' "$plist"
+    plutil -insert UIUserInterfaceStyle -string Light "$plist"
+    plutil -insert UISupportedInterfaceOrientations -json '["UIInterfaceOrientationPortrait"]' "$plist"
+fi
 if [[ "$platform" == mac ]]; then
     mkdir -p "$out/Contents/"{MacOS,Resources}
     cp apple/Info.plist "$out/Contents/Info.plist"
@@ -46,17 +62,20 @@ if [[ "$platform" == mac ]]; then
     iconutil -c icns "$icons" -o "$out/Contents/Resources/AppIcon.icns"
     plutil -insert CFBundleIconFile -string AppIcon "$out/Contents/Info.plist"
     codesign --force --timestamp=none --sign "${MAC_SIGN_IDENTITY:--}" "$out"
+elif [[ "$platform" == device && -n "${IOS_TEAM:-}" ]]; then
+    # Cargo owns the build profile. Xcode packages the same binary for development.
+    binary="$(cd "$(dirname "$bin")" && pwd)/aeroboard"
+    xcodebuild -project apple/Device.xcodeproj -scheme AeroBoard -configuration Debug \
+        -destination "platform=iOS,id=$DEVICE_ID" -derivedDataPath "$stage/DeviceSigning" \
+        -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+        "DEVELOPMENT_TEAM=$IOS_TEAM" "AEROBOARD_BIN=$binary" \
+        "INFOPLIST_FILE=$plist" "CONFIGURATION_BUILD_DIR=$stage/signed" build
+    out="$stage/signed/AeroBoard.app"
+    test -f "$out/embedded.mobileprovision"
 else
-    mkdir -p "$out"
-    plist="$out/Info.plist"
-    cp apple/Info.plist "$plist"
     cp "$bin" "$out/AeroBoard"
-    plutil -insert MinimumOSVersion -string 17.0 "$plist"
+    plutil -insert MinimumOSVersion -string "$IPHONEOS_DEPLOYMENT_TARGET" "$plist"
     plutil -insert UIDeviceFamily -json '[1]' "$plist"
-    plutil -insert UILaunchScreen -json '{}' "$plist"
-    plutil -insert UIApplicationSceneManifest -json '{"UIApplicationSupportsMultipleScenes":false}' "$plist"
-    plutil -insert UIUserInterfaceStyle -string Light "$plist"
-    plutil -insert UISupportedInterfaceOrientations -json '["UIInterfaceOrientationPortrait"]' "$plist"
     sdk=iphoneos
     if [[ "$platform" == sim ]]; then sdk=iphonesimulator; fi
     xcrun actool --platform "$sdk" --target-device iphone --minimum-deployment-target "$IPHONEOS_DEPLOYMENT_TARGET" \
@@ -84,7 +103,7 @@ else
             echo "Device signing needs both IOS_PROFILE and IOS_SIGN_IDENTITY." >&2
             exit 2
         else
-            echo "Device build only. Set IOS_PROFILE and IOS_SIGN_IDENTITY to sign for installation."
+            echo "Device build only. Set IOS_TEAM and DEVICE_ID for automatic signing, or IOS_PROFILE and IOS_SIGN_IDENTITY for manual signing."
             [[ "$action" != run ]] || exit 1
         fi
     fi

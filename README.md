@@ -29,15 +29,25 @@ Omit `run` to build only. For an optimized build set `PROFILE=release`. The scri
 
 ### Install on a physical iPhone
 
-Use a local Apple Development identity, a matching development provisioning profile covering `org.minifish.aeroboard` and the registered phone, and a paired, unlocked phone with Developer Mode enabled. Keep signing files outside the repository. Use the corresponding identifier from each list and set `PROFILE_PATH` to the absolute path to the profile.
+Sign in to your developer team in Xcode. Connect the unlocked iPhone with a data cable, allow the accessory on Mac and trust the computer on iPhone. If necessary, enable Developer Mode under Settings → Privacy & Security on the phone, restart and confirm. Keep internet access for provisioning and the first launch.
+
+For automatic development signing, set `TEAM_ID` to the team ID and `PHONE_UDID` to the intended phone's **hardwareProperties.udid** from the last column. The signing step lets Xcode register that device with the team, obtain an Apple Development certificate if needed and create or refresh the profile for `org.minifish.aeroboard`. Use only a phone you want registered.
+
+```sh
+xcrun devicectl list devices --columns hardwareProperties.udid
+IOS_TEAM="$TEAM_ID" DEVICE_ID="$PHONE_UDID" PROFILE=release scripts/apple.sh device run
+```
+
+Omit `run` to sign without installing. The small [Xcode target](apple/Device.xcodeproj/project.pbxproj) packages the Cargo executable, the same iOS manifest and local icons. Its Debug configuration selects development signing even when the Rust binary is optimized. No upload to App Store Connect is involved.
+
+For manual signing, use an existing Apple Development identity and a matching development profile covering the app and device. Set `PROFILE_PATH` to its absolute path and leave `IOS_TEAM` unset.
 
 ```sh
 security find-identity -v -p codesigning
-xcrun devicectl list devices
-IOS_SIGN_IDENTITY="$IDENTITY" IOS_PROFILE="$PROFILE_PATH" DEVICE_ID="$PHONE" scripts/apple.sh device run
+IOS_SIGN_IDENTITY="$IDENTITY" IOS_PROFILE="$PROFILE_PATH" DEVICE_ID="$PHONE_UDID" scripts/apple.sh device run
 ```
 
-Without signing inputs the device command only cross-compiles and packages. It cannot install the result. The script does no automatic enrollment, distribution or notarization.
+Keep credentials, profiles and device IDs out of Git. Without signing inputs the device command only cross-compiles and packages. Disconnect the cable before [checking Nearby on hardware](docs/validation.md#required-physical-checks).
 
 ## Verification
 

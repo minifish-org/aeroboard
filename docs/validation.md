@@ -2,13 +2,15 @@
 
 ## What the evidence covers
 
-The rules, AI, persistence, TLS, two-peer recovery and native UI have been exercised locally. The cross-platform Nearby run used an iOS simulator and a Mac worker on **one machine**. Neither that run, a shared LAN, nor the two-Mac-worker probe establishes router-free or airplane-mode operation. There was no connected physical iPhone or Apple Development identity with a matching device profile. Installation and radio tests on hardware remain open.
+The rules, AI, persistence, TLS, two-peer recovery and native UI have been exercised locally. The cross-platform simulator run used an iOS simulator and a Mac worker on **one machine**. Neither that run, a shared LAN, nor the two-Mac-worker probe establishes router-free or airplane-mode operation. The physical checks below track that evidence separately.
 
 Runs on 17 December 2026 used a MacBook Air (Mac16,12, Apple M4, 16 GB), macOS 27.2.1 (26B131), Xcode 27.2 (27B52), iOS SDK 27.2, simulator runtime 27.2 (24B8117), rustc and Cargo 1.100.1. The simulator used host networking. During the large simulator run the host had Wi-Fi on with the default IPv4 route over Wi-Fi, and Bluetooth on. The host's network settings were left unchanged. No Local Network prompt appeared in Play AI. Terminal discovery and simulator success cannot tell us the signed iPhone app's permission state.
 
 ## Required physical checks
 
 Use fresh test installs or dedicated test devices. Preserve existing games and saved network settings. Start with the [build and signing procedure](../README.md#install-on-a-physical-iphone). Record separate runs for each device pair. Follow applicable airline rules.
+
+For a short iPhone–Mac smoke test, launch the signed apps, unplug USB and open Nearby on both. Make sure the phone has Wi-Fi on without joining a network and has no hotspot. Compare the 12 characters on both displays. The inviter can play C4 and the other player E3. Look for 3–3, Black to play and the same match and position on both devices. While connected, `nettop -n -m tcp -p "$(pgrep -x AeroBoard)" -L 1 -J interface,state,bytes_in,bytes_out` on the Mac shows the actual interface of the established connection when only one AeroBoard instance is running. A short exchange leaves the full interruption and radio checks below open.
 
 | Scenario | Hardware and OS | Radio and permission conditions | Status |
 |---|---|---|---|
@@ -58,7 +60,9 @@ PROFILE=release scripts/apple.sh mac
 PROFILE=release scripts/apple.sh device
 ```
 
-The debug and release bundles have arm64 executables targeting macOS 14.0 and iOS 17.0. The simulator debug executable targets iOS Simulator 17.0. Checks used `xcrun vtool -show-build`, `xcrun lipo -archs`, `otool -L` and the bundled Info.plist files. They link Network and AppKit or UIKit. No direct WebKit or JavaScriptCore dependency was present. The exact Bonjour declaration was `_aeroboard._tcp`. The Mac and simulator builds passed `codesign --verify --strict` with ad hoc signatures. The device builds have no provisioning profile.
+The debug and release bundles have arm64 executables targeting macOS 14.0 and iOS 17.0. The simulator debug executable targets iOS Simulator 17.0. Checks used `xcrun vtool -show-build`, `xcrun lipo -archs`, `otool -L` and the bundled Info.plist files. They link Network and AppKit or UIKit. No direct WebKit or JavaScriptCore dependency was present. The exact Bonjour declaration was `_aeroboard._tcp`. The Mac and simulator builds passed `codesign --verify --strict` with ad hoc signatures. The commands above omit device signing inputs.
+
+On 17 December Xcode obtained an Apple Development identity. A copy of the optimized Mac app signed with this identity passed strict verification. The iPhone packaging target built twice with `CODE_SIGNING_ALLOWED=NO` against the generic iOS destination. Its binary was byte-identical to the Cargo release executable and all 19 existing manifest entries matched the standalone iPhone bundle. The initial automatic provisioning attempt without a connected phone reported no registered devices on the team. A development identity alone cannot install the app.
 
 Summing regular file sizes in each optimized app gave 13,636,880 bytes (13.01 MiB) for iPhone and 15,454,332 bytes (14.74 MiB) for Mac. These are complete uncompressed bundle sizes before iPhone signing. They do not measure runtime memory. The solo opponent uses CPU search with fixed budgets and ships no model files.
 
