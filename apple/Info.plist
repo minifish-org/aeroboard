@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIdentifier</key><string>org.minifish.aeroboard</string>
+    <key>CFBundleExecutable</key><string>AeroBoard</string>
+    <key>CFBundleDisplayName</key><string>AeroBoard</string>
+    <key>CFBundleName</key><string>AeroBoard</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Find and invite a nearby player for Reversi over local Wi-Fi. Play AI works without this permission.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_aeroboard._tcp</string></array>
+</dict>
+</plist>

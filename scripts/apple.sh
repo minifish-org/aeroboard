@@ -1,0 +1,91 @@
+#!/bin/bash
+# Build a standalone Rust NSH app. All generated files stay under target/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+platform=${1:-mac}
+action=${2:-build}
+profile=${PROFILE:-debug}
+bundle=org.minifish.aeroboard
+args=(--locked --bin aeroboard)
+case "$profile" in
+    debug) ;;
+    release) args+=(--release) ;;
+    *) echo "PROFILE must be debug or release" >&2; exit 2 ;;
+esac
+case "$platform" in
+    mac) triple="" ;;
+    sim) triple=aarch64-apple-ios-sim ;;
+    device) triple=aarch64-apple-ios ;;
+    *) echo "Usage: scripts/apple.sh mac|sim|device [build|run]" >&2; exit 2 ;;
+esac
+if [[ -n "$triple" ]]; then
+    args+=(--target "$triple")
+    export IPHONEOS_DEPLOYMENT_TARGET=17.0
+fi
+cargo build "${args[@]}"
+target="${CARGO_TARGET_DIR:-target}"
+app="$target/apple/$platform/$profile/AeroBoard.app"
+bin="$target/${triple:+$triple/}$profile/aeroboard"
+stage="$(mktemp -d "${TMPDIR:-/tmp}/aeroboard.XXXXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+out="$stage/AeroBoard.app"
+plutil -lint apple/Info.plist
+if [[ "$platform" == mac ]]; then
+    mkdir -p "$out/Contents/"{MacOS,Resources}
+    cp apple/Info.plist "$out/Contents/Info.plist"
+    cp "$bin" "$out/Contents/MacOS/AeroBoard"
+    plutil -insert LSMinimumSystemVersion -string 14.0 "$out/Contents/Info.plist"
+    codesign --force --timestamp=none --sign "${MAC_SIGN_IDENTITY:--}" "$out"
+else
+    mkdir -p "$out"
+    plist="$out/Info.plist"
+    cp apple/Info.plist "$plist"
+    cp "$bin" "$out/AeroBoard"
+    plutil -insert MinimumOSVersion -string 17.0 "$plist"
+    plutil -insert UIDeviceFamily -json '[1]' "$plist"
+    plutil -insert UILaunchScreen -json '{}' "$plist"
+    plutil -insert UIApplicationSceneManifest -json '{"UIApplicationSupportsMultipleScenes":false}' "$plist"
+    plutil -insert UIUserInterfaceStyle -string Light "$plist"
+    plutil -insert UISupportedInterfaceOrientations -json '["UIInterfaceOrientationPortrait"]' "$plist"
+    if [[ "$platform" == sim ]]; then
+        plutil -insert CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$plist"
+        codesign --force --timestamp=none --sign - "$out"
+    else
+        plutil -insert CFBundleSupportedPlatforms -json '["iPhoneOS"]' "$plist"
+        if [[ -n "${IOS_PROFILE:-}" && -n "${IOS_SIGN_IDENTITY:-}" ]]; then
+            security cms -D -i "$IOS_PROFILE" -o "$stage/profile.plist"
+            team="$(plutil -extract TeamIdentifier.0 raw "$stage/profile.plist")"
+            prefix="$(plutil -extract ApplicationIdentifierPrefix.0 raw "$stage/profile.plist")"
+            pattern="$(plutil -extract Entitlements.application-identifier raw "$stage/profile.plist")"
+            [[ "$prefix.$bundle" == $pattern ]] || { echo 'Provisioning profile does not cover this app.' >&2; exit 1; }
+            cp "$IOS_PROFILE" "$out/embedded.mobileprovision"
+            entitlements="$stage/entitlements.plist"
+            plutil -create xml1 "$entitlements"
+            plutil -insert application-identifier -string "$prefix.$bundle" "$entitlements"
+            /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $team" "$entitlements"
+            codesign --force --timestamp=none --entitlements "$entitlements" --sign "$IOS_SIGN_IDENTITY" "$out"
+        else
+            echo "Device build only. Set IOS_PROFILE and IOS_SIGN_IDENTITY to sign for installation."
+            [[ "$action" != run ]] || exit 1
+        fi
+    fi
+fi
+if [[ "$platform" != device || -e "$out/embedded.mobileprovision" ]]; then
+    codesign --verify --strict "$out"
+fi
+mkdir -p "$(dirname "$app")"
+rm -rf "$app"
+mv "$out" "$app"
+echo "$app"
+if [[ "$action" == run ]]; then
+    case "$platform" in
+        mac) open -n "$app" ;;
+        sim)
+            sim="${SIM_ID:-booted}"
+            xcrun simctl install "$sim" "$app"
+            xcrun simctl launch --terminate-running-process "$sim" "$bundle" ;;
+        device)
+            xcrun devicectl device install app --device "${DEVICE_ID:?Set DEVICE_ID}" "$app"
+            xcrun devicectl device process launch --device "$DEVICE_ID" "$bundle" ;;
+    esac
+fi
