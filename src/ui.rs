@@ -27,12 +27,14 @@ pub fn App() -> impl IntoElement {
 }
 
 mod art;
+mod nearby;
 use aeroboard::{
     ai::Level,
     app::{self, Command, Screen, Table},
     rules::{Side, coordinate},
     store::Library,
 };
+use aeroboard::{nearby::room::Status, protocol::Phase};
 use art::{Icon, icon};
 use crossbeam_channel::Sender;
 use nsh_core::platform::Lifecycle;
@@ -52,7 +54,7 @@ enum Panel {
     Main,
     Games,
     Help,
-    Nearby,
+    Fork,
 }
 
 #[derive(Clone, Copy)]
@@ -139,10 +141,11 @@ fn screen() -> impl IntoElement {
             let panel = match ui.panel.get() {
                 Panel::Help => instructions(ui, content),
                 Panel::Games => games(ui, content, &state.library),
-                Panel::Nearby => nearby(ui, content),
-                Panel::Main => match state.table {
-                    Some(t) => table(ui, w, h, &t, &state.note),
-                    None => home(ui, content, h, &state),
+                Panel::Fork => nearby::fork(ui, content),
+                Panel::Main => match (&state.table, &state.nearby) {
+                    (Some(t), network) => table(ui, w, h, t, &state.note, network.as_ref()),
+                    (None, Some(status)) => nearby::lobby(ui, content, status, &state.note),
+                    (None, None) => home(ui, content, h, &state),
                 },
             };
             view()
@@ -327,7 +330,7 @@ fn home(ui: Ui, w: f32, h: f32, state: &Screen) -> View {
                     ui.go(Command::New(chosen))
                 }))
                 .child(action("Nearby", Icon::Nearby, false, move || {
-                    ui.panel.set(Panel::Nearby)
+                    ui.go(Command::Nearby)
                 })),
         )
         .child(has_saves.then(|| {
@@ -353,19 +356,63 @@ fn home(ui: Ui, w: f32, h: f32, state: &Screen) -> View {
 }
 
 fn instructions(ui: Ui, w: f32) -> View {
-    view().w(px(w)).flex_1().py(px(10.)).gap(px(16.))
-        .child(navbar(ui,"How to play",false))
-        .child(scroll().flex_1().child(view().gap(px(22.)).pb(px(20.))
-            .child(view().items_center().flex_row().justify_center().gap(px(7.)).p(px(14.)).bg(rgb(0x21795a)).rounded(px(16.))
-                .child(art::token(Side::Black,42.)).child(art::token(Side::White,42.))
-                .child(art::token(Side::White,42.)).child(art::token(Side::Black,42.)))
-            .children([
-                ("Black opens","Place a disc on a gold ring. You must trap at least one opposing disc between your new disc and another of yours."),
-                ("Flip every line","All trapped discs flip to your color, horizontally, vertically and diagonally. The gold dot marks the last disc placed."),
-                ("Finish ahead","If you have no legal move, your turn passes automatically. When neither side can move, the most discs wins. Equal scores are a draw."),
-                ("Play nearby","Turn on Wi-Fi and open Nearby together. Choose the name shown on the other screen. Only confirm if both verification codes match in full."),
-            ].map(|(heading,body)| view().gap(px(6.)).child(title(heading,19.)).child(label(body,16.,MUTED,FontWeight::NORMAL))))
-            .child(cfg!(target_os="macos").then(||label("Use the arrow keys to select a square and Return to play. Escape goes back.",15.,TEAL,FontWeight::MEDIUM)))))
+    use Side::{Black, White};
+    let example = view()
+        .items_center()
+        .flex_row()
+        .justify_center()
+        .gap(px(7.))
+        .p(px(14.))
+        .bg(rgb(0x21795a))
+        .rounded(px(16.))
+        .accessible(true)
+        .label("Two white discs trapped between two black discs.")
+        .children([Black, White, White, Black].map(|side| art::token(side, 42.)));
+    let sections = [
+        (
+            "Black opens",
+            "Place a disc on a gold ring. Trap at least one opposing disc between your new disc and another of yours.",
+        ),
+        (
+            "Flip every line",
+            "All trapped discs flip to your color, horizontally, vertically and diagonally. The gold dot marks the last disc placed.",
+        ),
+        (
+            "Finish ahead",
+            "If you have no legal move, you pass automatically. When neither side can move, the player with more discs wins. Equal scores are a draw.",
+        ),
+        (
+            "Play nearby",
+            "Turn on Wi-Fi and open Nearby together. Choose the name on the other screen. Confirm only if both codes match in full.",
+        ),
+    ];
+    let instructions = view()
+        .gap(px(22.))
+        .pb(px(20.))
+        .child(example)
+        .children(sections.map(|(heading, body)| {
+            view().gap(px(6.)).child(title(heading, 19.)).child(label(
+                body,
+                16.,
+                MUTED,
+                FontWeight::NORMAL,
+            ))
+        }))
+        .child(cfg!(target_os = "macos").then(|| {
+            label(
+                "Use the arrow keys to select a square and Return to play. Escape goes back.",
+                15.,
+                TEAL,
+                FontWeight::MEDIUM,
+            )
+        }));
+    view()
+        .w(px(w))
+        .flex_1()
+        .py(px(10.))
+        .gap(px(16.))
+        .child(navbar(ui, "How to play", false))
+        .child(scroll().flex_1().child(instructions))
 }
 
 fn games(ui: Ui, w: f32, library: &Library) -> View {
@@ -428,10 +475,6 @@ fn games(ui: Ui, w: f32, library: &Library) -> View {
                         })),
                 ),
         )
-}
-
-fn nearby(ui: Ui, w: f32) -> View {
-    view().w(px(w)).flex_1().child(navbar(ui, "Nearby", false))
 }
 
 fn score(t: &Table, side: Side) -> View {
@@ -501,16 +544,53 @@ fn status(t: &Table) -> (String, String) {
     let info = if let Some(side) = t.passed {
         format!("{} had no move and passed", side.label())
     } else {
-        last.unwrap_or_else(|| "Choose a gold ring to play".into())
+        last.unwrap_or_else(|| {
+            if t.us == Side::Black {
+                "Choose a gold ring to play".into()
+            } else {
+                "Black plays first".into()
+            }
+        })
     };
     (turn.to_string(), info)
 }
 
-fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str) -> View {
+fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str, network: Option<&Status>) -> View {
     let gap = if h < 685. { 9. } else { 15. };
-    let edge = (w - 20.).min(h - 237. - 4. * gap).clamp(220., 610.).floor();
+    let reserve = if matches!(network, Some(Status::Paused)) && !error.is_empty() {
+        42.
+    } else {
+        0.
+    };
+    let edge = (w - 20.)
+        .min(h - 237. - 4. * gap - reserve)
+        .clamp(220., 610.)
+        .floor();
     let width = (w - 32.).min(edge.max(345.));
-    let (turn, detail) = status(t);
+    let (turn, detail) = match network {
+        Some(Status::Paused) if t.board.finished() && !t.pending && error.is_empty() => status(t),
+        Some(Status::Paused) => ("Game paused".to_string(), error.to_owned()),
+        Some(Status::Reconnecting) => (
+            "Reconnecting…".into(),
+            format!(
+                "Open game {} on both devices.",
+                hex::encode_upper(&t.stamp.id[..2])
+            ),
+        ),
+        Some(Status::Synchronizing) => (
+            "Checking moves…".into(),
+            "Comparing both saved games.".into(),
+        ),
+        Some(Status::Connected(Phase::Offered)) => (
+            "Rematch?".into(),
+            "Your opponent wants to play again.".into(),
+        ),
+        Some(Status::Connected(_)) if t.board.finished() && t.pending => (
+            "Confirming score…".into(),
+            "Waiting for the other player.".into(),
+        ),
+        _ => status(t),
+    };
     let b = t.board;
     let stamp = t.stamp;
     let (rim, s) = art::board_size(edge);
@@ -565,13 +645,15 @@ fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str) -> View {
         .h(px(edge))
         .flex_shrink_0()
         .child(
-            canvas(move || art::board(edge, b, last, ui.focus.get()))
+            canvas(move || art::board(edge, b, last, playable, ui.focus.get()))
                 .w_full()
                 .h_full()
                 .accessible(false),
         )
         .child(targets);
-    let footer = if !error.is_empty() {
+    let footer = if let Some(network) = network {
+        nearby::footer(ui, t, network)
+    } else if !error.is_empty() {
         view().child(note(error))
     } else if b.finished() {
         action("Rematch", Icon::Replay, true, move || {
@@ -588,7 +670,11 @@ fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str) -> View {
             .items_center()
             .px(px(4.))
             .child(label(
-                format!("{count} legal move{plural}"),
+                if playable {
+                    format!("{count} legal move{plural}")
+                } else {
+                    format!("Move {}", stamp.seq)
+                },
                 14.,
                 MUTED,
                 FontWeight::MEDIUM,
@@ -622,9 +708,11 @@ fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str) -> View {
                 .gap(px(3.))
                 .accessible(true)
                 .role(AccessibilityRole::Status)
+                .test_id("Game status")
                 .label(format!("{turn}. {detail}"))
                 .child(title(turn, 24.))
-                .child(label(detail, 15., MUTED, FontWeight::MEDIUM)),
+                .w(px(width))
+                .child(label(detail, 15., MUTED, FontWeight::MEDIUM).text_center()),
         )
         .child(surface)
         .child(view().w(px(width)).child(footer))
@@ -682,7 +770,7 @@ fn keys(ui: Ui) {
                 ui.focus.set(None);
                 ui.send(Command::Place(t.stamp, i));
             }
-        } else {
+        } else if ui.state.get_untracked().nearby.is_none() {
             ui.go(Command::New(ui.level.get_untracked()));
         }
     });

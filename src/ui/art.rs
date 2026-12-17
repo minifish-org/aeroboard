@@ -215,7 +215,7 @@ pub fn board_size(edge: f32) -> (f32, f32) {
     (border, (edge - 2. * border) / 8.)
 }
 
-pub fn board(edge: f32, b: Board, last: Option<u8>, focus: Option<u8>) -> Painter {
+pub fn board(edge: f32, b: Board, last: Option<u8>, playable: bool, focus: Option<u8>) -> Painter {
     let (rim, s) = board_size(edge);
     let mut p = Painter::new();
     for (inset, depth, top, bottom) in [
@@ -246,7 +246,7 @@ pub fn board(edge: f32, b: Board, last: Option<u8>, focus: Option<u8>) -> Painte
             .fill_text(&file, mid, rim * 0.53)
             .fill_text(&(i + 1).to_string(), rim * 0.50, mid);
     }
-    let legal = b.legal();
+    let legal = if playable { b.legal() } else { 0 };
     for i in 0..64 {
         let x = rim + s * (i % 8) as f32;
         let y = rim + s * (i / 8) as f32;

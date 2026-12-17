@@ -181,16 +181,15 @@ fn play(budget: Budget) -> (Board, Vec<Action>) {
         board = board.apply(action).unwrap();
         actions.push(action);
     }
+    assert_eq!(board.discs(Black) & board.discs(White), 0);
+    assert!(ai::choose(board, budget, &AtomicBool::new(false)).is_none());
     (board, actions)
 }
 
 #[test]
 fn bounded_repeatable_self_play_and_cancellation() {
     for level in [Level::Easy, Level::Medium, Level::Hard] {
-        let budget = Budget {
-            depth: level.budget().depth,
-            nodes: level.budget().nodes.min(1500),
-        };
+        let budget = level.budget();
         let game = play(budget);
         assert_eq!(game, play(budget));
         println!(

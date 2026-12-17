@@ -1,6 +1,7 @@
 //! A short-lived Apple radio owned by the game worker, created only by an
 //! explicit Nearby or shared Resume action. The probe uses this same path.
 mod native;
+pub mod room;
 
 use anyhow::{Context, Result, ensure};
 use crossbeam_channel::{Receiver, bounded};

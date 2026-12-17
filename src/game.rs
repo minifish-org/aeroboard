@@ -364,12 +364,14 @@ impl Match {
             ensure!(index % 2 == usize::from(side_index(*player)), "Wrong turn");
             return Ok(*after);
         }
-        ensure!(index == self.log().len() && !self.pending(), "Out of order");
+        ensure!(index == self.log().len(), "Out of order");
         ensure!(*player == self.board().turn(), "Wrong turn");
         ensure!(
             self.game.preview(play.action)?.1 == *after,
             "Digest mismatch"
         );
+        // A verified reply signs our exact prefix. If its separate ACK was
+        // lost, the next signed action is also evidence of that receipt.
         let stamp = self.game.append(play.clone())?;
         self.confirm(stamp.seq);
         Ok(stamp)
@@ -414,7 +416,8 @@ impl Match {
             "Invalid remote history"
         );
         ensure!(
-            other.head.seq - other.confirmed.seq <= 1,
+            other.head == other.confirmed
+                || (other.confirmed.seq + 1 == other.head.seq && remote.board.turn() == self.us),
             "Invalid remote confirmation"
         );
         let shared = self.log().len().min(other.log.len());
@@ -427,5 +430,43 @@ impl Match {
         }
         self.confirm(other.head.seq);
         Ok(self.stamp())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_digest_vectors() -> Result<()> {
+        // Independently calculated with SHA-256 over the byte layout in docs/nearby.md.
+        let setup = Setup {
+            id: std::array::from_fn(|i| i as u8),
+            rules: 1,
+            initial: Board::INITIAL,
+            players: None,
+        };
+        let mut game = Game::start(setup)?;
+        assert_eq!(
+            hex::encode(game.digest),
+            "3dff9236ac90f26a7c36c4d6595ded08b18752babbb1465002525c061d3760ac"
+        );
+        for (square, expected) in [
+            (
+                26,
+                "182b39ac9271842085fa4bf2720008667a8e1bed6d6c3b8dd075b9259f08a1f3",
+            ),
+            (
+                20,
+                "f4f82811a2430fb75284ab55b047094e40793a60b230698519130ae61e2a87d6",
+            ),
+        ] {
+            game.append(Ply {
+                action: Action::Place(square),
+                signature: None,
+            })?;
+            assert_eq!(hex::encode(game.digest), expected);
+        }
+        Ok(())
     }
 }

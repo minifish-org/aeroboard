@@ -10,7 +10,6 @@
 
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    ptr,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -25,6 +24,7 @@ use dispatch2::{DispatchData, DispatchQueue};
 use super::Link;
 
 const SERVICE: &CStr = c"_aeroboard._tcp";
+const DOMAIN: &CStr = c"local.";
 type Raw = *mut c_void;
 type State = Block<dyn Fn(i32, Raw)>;
 type Change = Block<dyn Fn(Raw, Raw, u8)>;
@@ -193,12 +193,12 @@ impl Discovery {
         unsafe {
             let browse = Object::owned(nw_browse_descriptor_create_bonjour_service(
                 SERVICE.as_ptr(),
-                ptr::null(),
+                DOMAIN.as_ptr(),
             ))?;
             let advert = Object::owned(nw_advertise_descriptor_create_bonjour_service(
                 name.as_ptr(),
                 SERVICE.as_ptr(),
-                ptr::null(),
+                DOMAIN.as_ptr(),
             ))?;
             nw_advertise_descriptor_set_no_auto_rename(advert.0, true);
             let browser = Object::owned(nw_browser_create(browse.0, browse_params.0))?;
