@@ -245,7 +245,9 @@ impl Worker {
 
     fn network_progress(&mut self, result: Result<Progress>) -> Result<()> {
         if result? == Progress::Interrupted {
-            let was_playing = self.can_play();
+            // A failed path already blocks taps while the underlying match
+            // remains eligible for automatic recovery.
+            let was_playing = self.room.as_ref().is_some_and(Room::was_playing);
             self.room = None;
             if was_playing
                 && self

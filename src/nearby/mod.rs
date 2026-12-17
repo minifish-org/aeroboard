@@ -33,6 +33,7 @@ pub enum Event<M> {
         outgoing: bool,
     },
     Message(Link, M),
+    Viability(Link, bool),
     Lost(Link, String),
     Problem(String),
 }
@@ -190,6 +191,13 @@ impl Radio {
                     stream.flush(id, &self.sink)?;
                     stream.socket.receive(id, self.sink.clone());
                 }
+            }
+            // A new connection can initially have no route. Only signal
+            // changes for authenticated streams that still belong to us.
+            Callback::Viability(id, viable)
+                if self.links.get(&id).is_some_and(|s| s.peer.is_some()) =>
+            {
+                events.push(Event::Viability(id, viable));
             }
             Callback::Data(id, bytes) => {
                 if let Some(stream) = self.links.get_mut(&id) {

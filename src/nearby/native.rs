@@ -27,6 +27,7 @@ const SERVICE: &CStr = c"_aeroboard._tcp";
 const DOMAIN: &CStr = c"local.";
 type Raw = *mut c_void;
 type State = Block<dyn Fn(i32, Raw)>;
+type Viability = Block<dyn Fn(u8)>;
 type Change = Block<dyn Fn(Raw, Raw, u8)>;
 type Once = Block<dyn Fn(Raw)>;
 type Receive = Block<dyn Fn(Raw, Raw, u8, Raw)>;
@@ -74,6 +75,7 @@ unsafe extern "C" {
     fn nw_connection_create(endpoint: Raw, parameters: Raw) -> Raw;
     fn nw_connection_set_queue(connection: Raw, queue: *const DispatchQueue);
     fn nw_connection_set_state_changed_handler(connection: Raw, handler: &State);
+    fn nw_connection_set_viability_changed_handler(connection: Raw, handler: &Viability);
     fn nw_connection_start(connection: Raw);
     fn nw_connection_cancel(connection: Raw);
     fn nw_connection_receive(connection: Raw, min: u32, max: u32, completion: &Receive);
@@ -155,6 +157,7 @@ pub enum Callback {
     Incoming(Socket),
     Problem(String),
     Ready(Link),
+    Viability(Link, bool),
     Data(Link, Vec<u8>),
     Closed(Link, String),
 }
@@ -263,15 +266,23 @@ impl Socket {
     }
 
     pub fn start(&self, id: Link, queue: &DispatchQueue, sink: Sink) {
+        // A TCP connection can stay ready while its route disappears. The
+        // viability callback reports this independently of the state callback.
+        let tx = sink.clone();
+        let viability = RcBlock::new(move |value: u8| {
+            tx.emit(Callback::Viability(id, value != 0));
+        });
         let state = RcBlock::new(move |state: i32, error: Raw| match state {
             3 => sink.emit(Callback::Ready(id)),
             4 | 5 => sink.emit(Callback::Closed(id, describe(error))),
             _ => {}
         });
-        // SAFETY: each retained connection starts once on the radio queue.
+        // SAFETY: Network copies both blocks. They own their senders and link
+        // ID, never the socket. Both run on the serial queue until cancellation.
         unsafe {
             nw_connection_set_queue(self.0.0, queue);
             nw_connection_set_state_changed_handler(self.0.0, &state);
+            nw_connection_set_viability_changed_handler(self.0.0, &viability);
             nw_connection_start(self.0.0);
         }
     }

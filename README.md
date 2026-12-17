@@ -1,6 +1,6 @@
 # AeroBoard
 
-A Reversi table for two nearby travelers on iPhone and Mac. A physical iPhone and Mac resumed a game over peer-to-peer Wi-Fi and exchanged six more moves. Some confirmations took 14–19 seconds during reconnection. [Full airplane-mode testing](docs/validation.md#required-physical-checks) remains open.
+A Reversi table for two nearby travelers on iPhone and Mac. In a [physical retest](docs/validation.md#physical-retest-with-the-updated-mac), an iPhone and the updated Mac exchanged 34 actions over direct Wi-Fi without reconnecting, including a pause of nearly two minutes between moves. [Full airplane-mode testing](docs/validation.md#required-physical-checks) remains open.
 
 For a solo game, the optional opponent uses a small Rust search. It works offline from first launch. There are no model weights, accounts, servers or asset downloads. A human match never starts an AI search.
 
@@ -63,6 +63,7 @@ scripts/test-mac.sh offline
 
 # Opt-in network tests on macOS. These start Bonjour.
 cargo run --locked --example probe
+cargo test --locked --lib idle_session_and_path_changes -- --ignored --nocapture
 cargo test --locked --test apple_peer -- --ignored --nocapture --test-threads=1
 SIM_ID="$SIM_ID" scripts/test-ios.sh nearby
 ```

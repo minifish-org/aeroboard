@@ -13,6 +13,58 @@ use crate::{
     store::Store,
 };
 
+// In the physical iPhone/Mac run the direct route vanished after just
+// 2.1–2.6 s of inactivity. Use the existing worker timer, not another thread.
+const TICK: Duration = Duration::from_secs(1);
+
+struct Pending {
+    step: Step,
+    sent: Instant,
+    retried: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Maintenance {
+    Wait,
+    Ping,
+    Retry,
+    Reconnect,
+}
+
+fn maintenance(
+    silent: Duration,
+    path_down: Option<Duration>,
+    pending: Option<(Duration, bool)>,
+) -> Maintenance {
+    if silent >= Duration::from_secs(5) {
+        return Maintenance::Reconnect;
+    }
+    if let Some(down) = path_down {
+        // Don't send on a known bad route. A short handover can recover
+        // before the next check without losing the TLS session.
+        return if down >= Duration::from_millis(250) {
+            Maintenance::Reconnect
+        } else {
+            Maintenance::Wait
+        };
+    }
+    if let Some((age, retried)) = pending {
+        if age >= Duration::from_secs(4) {
+            return Maintenance::Reconnect;
+        }
+        if !retried && age >= TICK {
+            return Maintenance::Retry;
+        }
+    }
+    // Recent incoming traffic (including the other player's ping) already
+    // exercised the path. A skipped tick leaves at most ~1.5 s between probes.
+    if silent < TICK / 2 {
+        Maintenance::Wait
+    } else {
+        Maintenance::Ping
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     Browsing {
@@ -41,8 +93,8 @@ pub struct Room {
     code: String,
     started: Instant,
     last_read: Instant,
-    last_ping: Instant,
-    retry: Option<(Step, Instant, u8)>,
+    path_down: Option<Instant>,
+    retry: Option<Pending>,
     pub clock: Receiver<Instant>,
 }
 
@@ -73,9 +125,9 @@ impl Room {
             code: String::new(),
             started: now,
             last_read: now,
-            last_ping: now,
+            path_down: None,
             retry: None,
-            clock: tick(Duration::from_secs(1)),
+            clock: tick(TICK),
         })
     }
 
@@ -84,6 +136,9 @@ impl Room {
     }
 
     pub fn status(&self) -> Status {
+        if self.path_down.is_some() && self.was_playing() {
+            return Status::Reconnecting;
+        }
         let Some((_, peer)) = self.chosen else {
             return if self.resuming {
                 Status::Reconnecting
@@ -114,6 +169,10 @@ impl Room {
     }
 
     pub fn playing(&self) -> bool {
+        self.path_down.is_none() && self.was_playing()
+    }
+
+    pub(crate) fn was_playing(&self) -> bool {
         self.session
             .as_ref()
             .is_some_and(|s| s.phase() == Phase::Playing)
@@ -186,7 +245,11 @@ impl Room {
 
     pub fn action(&mut self, step: Step) -> Result<()> {
         ensure!(self.playing(), "Game is paused");
-        self.retry = Some((step.clone(), Instant::now(), 0));
+        self.retry = Some(Pending {
+            step: step.clone(),
+            sent: Instant::now(),
+            retried: false,
+        });
         self.send(Message::Action(step))
     }
 
@@ -200,6 +263,13 @@ impl Room {
             match event {
                 Event::Problem(message) => anyhow::bail!(message),
                 Event::Peers => {}
+                Event::Viability(id, viable) if self.selected(id) => {
+                    if viable {
+                        self.path_down = None;
+                    } else {
+                        self.path_down.get_or_insert_with(Instant::now);
+                    }
+                }
                 Event::Lost(id, reason) if self.selected(id) => {
                     if self.seeking_opponent() {
                         self.reset_dial();
@@ -252,6 +322,7 @@ impl Room {
                     }
                     self.chosen = Some((link, peer));
                     self.code = code;
+                    self.path_down = None;
                     self.last_read = Instant::now();
                     if !self.resuming {
                         self.started = self.last_read;
@@ -302,6 +373,7 @@ impl Room {
             self.radio.close(link);
         }
         self.session = None;
+        self.path_down = None;
         self.code.clear();
     }
 
@@ -339,9 +411,6 @@ impl Room {
             }
             return Ok(Progress::Stay);
         }
-        if self.last_read.elapsed() >= Duration::from_secs(20) {
-            return Ok(Progress::Interrupted);
-        }
         let Some(session) = &self.session else {
             return Ok(Progress::Stay);
         };
@@ -354,21 +423,160 @@ impl Room {
                 "Invitation or sync timed out"
             );
         }
-        if self.last_ping.elapsed() >= Duration::from_secs(6) {
-            self.send(Message::Ping)?;
-            self.last_ping = Instant::now();
-        }
-        if let Some((step, at, count)) = &mut self.retry
-            && at.elapsed() >= Duration::from_secs(3)
-        {
-            if *count >= 3 {
+        let pending = self.retry.as_ref().map(|p| (p.sent.elapsed(), p.retried));
+        match maintenance(
+            self.last_read.elapsed(),
+            self.path_down.map(|t| t.elapsed()),
+            pending,
+        ) {
+            Maintenance::Wait => {}
+            Maintenance::Ping => self.send(Message::Ping)?,
+            Maintenance::Retry => {
+                let pending = self.retry.as_mut().expect("waiting for receipt");
+                pending.retried = true;
+                let step = pending.step.clone();
+                self.send(Message::Action(step))?;
+            }
+            Maintenance::Reconnect if self.seeking_opponent() => self.reset_dial(),
+            Maintenance::Reconnect => {
                 return Ok(Progress::Interrupted);
             }
-            *count += 1;
-            *at = Instant::now();
-            let repeat = step.clone();
-            self.send(Message::Action(repeat))?;
         }
         Ok(Progress::Stay)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Maintenance::*, *};
+    use std::time::Duration as D;
+
+    #[test]
+    fn heartbeat_covers_the_shortest_observed_idle_window() {
+        // Let the last peer packet land anywhere between two worker ticks.
+        // Even a peer using the original six-second cadence gets a timely ping.
+        for offset in 0..1000 {
+            let idle = D::from_millis(offset);
+            let delay = match maintenance(idle, None, None) {
+                Ping => D::ZERO,
+                Wait => {
+                    assert_eq!(maintenance(idle + TICK, None, None), Ping);
+                    TICK
+                }
+                other => panic!("unexpected {other:?}"),
+            };
+            assert!(idle + delay <= D::from_millis(1500));
+        }
+        assert_eq!(maintenance(D::ZERO, None, None), Wait);
+    }
+
+    #[test]
+    fn path_loss_blocks_retransmits_and_allows_a_brief_handover() {
+        let pending = Some((TICK, false));
+        assert_eq!(maintenance(TICK, Some(D::ZERO), pending), Wait);
+        assert_eq!(maintenance(TICK, Some(D::from_millis(249)), pending), Wait);
+        assert_eq!(maintenance(TICK, None, pending), Retry);
+        assert_eq!(
+            maintenance(TICK, Some(D::from_millis(250)), pending),
+            Reconnect
+        );
+        assert_eq!(maintenance(TICK, Some(TICK), None), Reconnect);
+    }
+
+    #[test]
+    fn missing_receipt_and_total_silence_have_separate_deadlines() {
+        // Pongs cannot acknowledge a move or extend its retry budget.
+        let pending = |age, retried| maintenance(D::ZERO, None, Some((D::from_secs(age), retried)));
+        assert_eq!(pending(0, false), Wait);
+        assert_eq!(pending(1, false), Retry);
+        assert_eq!(pending(2, true), Wait);
+        assert_eq!(pending(4, true), Reconnect);
+        assert_eq!(pending(5, false), Reconnect);
+        assert_eq!(maintenance(D::from_secs(4), None, None), Ping);
+        assert_eq!(maintenance(D::from_secs(5), None, None), Reconnect);
+    }
+
+    #[test]
+    #[ignore = "starts Bonjour and a pair of local Network.framework connections"]
+    fn idle_session_and_path_changes() -> Result<()> {
+        use crate::{game::Setup, rules::Side};
+
+        let dir = tempfile::tempdir()?;
+        let black = Secret::generate()?;
+        let white = Secret::generate()?;
+        let pins = [black.pin()?, white.pin()?];
+        let setup = Setup::new(Some(pins))?;
+        let start = |name: &str, us, key, peer| -> Result<_> {
+            let store = Store::new(dir.path().join(name));
+            let game = Match::shared(setup, us, key, peer)?;
+            store.create(&game)?;
+            Ok((Room::start(Some(&game))?, store, Some(game)))
+        };
+        let mut pair = [
+            start("black", Side::Black, black, pins[1])?,
+            start("white", Side::White, white, pins[0])?,
+        ];
+        fn connected_for(pair: &mut [(Room, Store, Option<Match>)], idle: D) -> Result<D> {
+            let deadline = Instant::now() + D::from_secs(30);
+            let mut connected = None;
+            let mut longest_gap = D::ZERO;
+            loop {
+                ensure!(Instant::now() < deadline, "Local pairing timed out");
+                for (room, store, game) in pair.iter_mut() {
+                    while let Ok(event) = room.inbox().try_recv() {
+                        ensure!(room.input(event, store, game)? == Progress::Stay);
+                    }
+                    if room.clock.try_recv().is_ok() {
+                        ensure!(room.tick()? == Progress::Stay);
+                    }
+                }
+                if pair.iter().all(|(room, _, _)| room.playing()) {
+                    for (room, _, _) in pair.iter() {
+                        longest_gap = longest_gap.max(room.last_read.elapsed());
+                    }
+                    if connected.get_or_insert_with(Instant::now).elapsed() >= idle {
+                        return Ok(longest_gap);
+                    }
+                }
+                std::thread::sleep(D::from_millis(10));
+            }
+        }
+
+        let longest_gap = connected_for(&mut pair, D::from_secs(8))?;
+        println!("Longest quiet interval during eight seconds of play: {longest_gap:?}");
+        assert!(longest_gap < D::from_secs(2));
+
+        let (room, store, game) = &mut pair[0];
+        let link = room.chosen.unwrap().0;
+        room.input(Callback::Viability(link + 1, false), store, game)?;
+        assert!(room.playing());
+        room.input(Callback::Viability(link, false), store, game)?;
+        assert!(!room.playing() && room.was_playing());
+        assert_eq!(room.status(), Status::Reconnecting);
+        room.input(Callback::Viability(link, true), store, game)?;
+        assert!(room.playing());
+
+        // Drop the path after the local save and before White processes C4.
+        // Neither a missing receipt nor a redial may lose or duplicate it.
+        let step = store.update(game.as_mut().unwrap(), |m| {
+            m.play(crate::rules::Action::Place(26))
+        })?;
+        room.action(step)?;
+        room.input(Callback::Viability(link, false), store, game)?;
+        room.path_down = Some(Instant::now() - TICK);
+        assert!(room.tick()? == Progress::Interrupted);
+        assert!(store.load(setup.id)?.pending());
+        assert!(pair[1].1.load(setup.id)?.log().is_empty());
+        for (room, store, game) in &mut pair {
+            *game = Some(store.load(setup.id)?);
+            *room = Room::start(game.as_ref())?;
+        }
+        connected_for(&mut pair, D::ZERO)?;
+        let black = pair[0].1.load(setup.id)?;
+        let white = pair[1].1.load(setup.id)?;
+        assert_eq!(black.history()?, white.history()?);
+        assert_eq!(black.confirmed(), 1);
+        assert_eq!(black.log().len(), 1);
+        Ok(())
     }
 }

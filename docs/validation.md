@@ -28,9 +28,56 @@ The phone user then confirmed Wi-Fi was enabled and the phone had stopped joinin
 
 The Mac displayed Connected at move 8. A separate read-only `Store::load` of the real Mac save checked the checksum, both players' signatures, local key, legal replay and resulting digest. All eight actions were confirmed in order with Black next. Returning to Home left Resume available. No phone save or signing keys were copied into the repository.
 
-**Limitation.** Direct play stalled repeatedly. New TCP connections became ready at 23:41:53.993, 23:42:20.727, 23:42:47.936 and 23:43:12.047. The Mac's local save took about 19 seconds after D3 and 14 seconds after F4 to show confirmation. These include reconnection time. During radio changes, a 45-second search also expired and required Reconnect. Recovery kept the original history. The cause of the stalls is unresolved. For the next run, record transport activity and acknowledgment timing across several idle intervals longer than 20 seconds.
+**Original build.** Direct play stalled repeatedly. New TCP connections became ready at 23:41:53.993, 23:42:20.727, 23:42:47.936 and 23:43:12.047. The Mac's local save took about 19 seconds after D3 and 14 seconds after F4 to show confirmation. These include reconnection time. During radio changes, a 45-second search also expired and required Reconnect. Recovery kept the original history.
 
 This was a short direct reconnection and move exchange. The initial invitation used the LAN. Local Network worked on both devices, but the initial authorization states and phone Bluetooth, cellular, airplane mode and hotspot settings were not independently recorded. A fresh invitation without shared infrastructure, a full offline match and the two-iPhone test remain open.
+
+### Direct Wi-Fi stall investigation
+
+The Mac's unified log from 23:41:30 to 23:44:41 shows eight drops during active play. The kernel recorded the peer-to-peer interface going idle after 2,090–2,573 ms without a transmission and 2,085–2,568 ms without a receive. Network.framework then reported no route and a viability change while TCP was still ready. Across those eight connections, 13.76–18.20 seconds elapsed between loss of the route and cancellation. The old app checked only connection state and I/O errors. Its six-second ping interval exceeded every observed idle interval. These measurements apply to this Mac and OS build.
+
+| Mac time | What happened to the D3 move |
+|---|---|
+| 23:42:27.992 | The system disabled the idle link. The kernel reported 2,166 ms since transmit and 2,162 ms since receive. |
+| 23:42:28.139 | Network.framework reported no route and changed viability. |
+| 23:42:29.085 | TCP dropped output on the unavailable path and reported error 49. |
+| 23:42:32.874, 35.882, 38.889 | Three more sends of the same size failed on that path. |
+| 23:42:41.899 | The app cancelled the connection and restarted discovery. |
+| 23:42:47.936 | A new connection became ready. The Mac save showed the sixth move confirmed at 23:42:48. |
+
+The [updated heartbeat and recovery rules](nearby.md#keeping-an-active-session-responsive) use the public connection viability callback, the existing one-second timer and the existing ping and pong messages. They preserve authentication, action validation, persistence before acknowledgment and the version 1 wire format.
+
+### Local retest, 17–18 December 2026
+
+On the same Mac, a temporary comparison ran three pairs of Network.framework clients with separate keys and save directories. The old endpoint used the transport from `8560f32`. Each pair idled for 25 seconds after pairing, then replayed E6, F6, F5, D6, C3, D3, E3 and F4 five seconds apart. After one minute each pair had the same eight signed actions on both sides, eight confirmations and Black 3, White 9.
+
+| Versions | Longest interval between incoming data callbacks on either side | Time from starting a local move through both confirmations |
+|---|---:|---:|
+| Original on both | 6.012 s | 62–96 ms |
+| Original Black, updated White | 1.078 s | 64–86 ms |
+| Updated on both | 1.023 s | 58–95 ms |
+
+The receive interval includes heartbeats. The move times include persistence and polling approximately every 2 ms. All three pairs were on one machine with healthy connections. The comparison checks compatibility and traffic spacing. It cannot measure radio behavior on a physical link.
+
+The repeatable `idle_session_and_path_changes` test saw a longest quiet interval of 1.001 s in eight idle seconds. It injected viability events for an unrelated link, a brief interruption and a sustained outage on the selected link. With C4 saved on only one side at interruption, the two players reopened their saves and agreed on exactly one confirmed action. The two-worker test separately completed suspension, termination, recovery, 64 actions with identical signed histories (19–45), rematch and recovery of the shared game independent of the AI copy in 10.32 s.
+
+A second temporary experiment held the receiving worker after pairing while keeping TCP open. The sender saved and sent C4. In three trials per case, the original sender took 12.71–13.40 s to report interruption. The updated sender took 4.58–4.68 s without a path event and 0.49–0.67 s with an injected negative viability callback just after sending. These intervals end when recovery **starts**. Reopening the pair from disk took another 1.09–2.23 s locally. Each of the nine runs ended with exactly one signed action confirmed on both sides.
+
+### Physical retest with the updated Mac
+
+18 December, Singapore time. The release builds for Mac and iPhone passed strict development signature verification and matched the optimized Rust binary UUIDs. The iPhone build used the profile already provisioned for the original phone. Only the Mac was updated for this run. The same iPhone 16 Pro ran the original app.
+
+The saved match reconnected over `awdl0` at 00:04:27.826. The Mac saved the phone's Black C5 at 00:04:29.942. After 34.66 s of thinking time, White C4 went from a pending save to a confirmed save in **44.2 ms** (00:05:04.599 to 00:05:04.643). The Mac showed 4–10 with Black to move. From 00:04:31 to 00:05:52, all 82 one-second `nettop` samples showed the same established direct TCP flow. Bytes received increased from 4,174 to 9,521 and bytes sent from 4,850 to 23,489. There was no reconnect in that interval.
+
+Black B5 arrived at 00:07:01.983, **117.34 s** after C4 was confirmed. White B2 was confirmed in 109.9 ms and B1 in 114.3 ms. The player then operated both screens manually. The devices reached action 42 at 00:08:27.994, exchanging 34 more actions including four White passes. Through 00:09:28, the Mac's Network.framework log showed **one connection and no reconnects in five minutes**. Reloading the Mac save verified the players' signatures, legal replay, digest and all 42 confirmations. The score was Black 30, White 12, Black to play.
+
+| Mac actions on this direct connection | Samples | Minimum | Median | Maximum |
+|---|---:|---:|---:|---:|
+| All White placements, actions 10–42 | 13 | 44 ms | 60 ms | 342 ms |
+| Manually played White placements, actions 16–42 | 10 | 47 ms | 60 ms | 342 ms |
+| Automatic White passes | 4 | 38 ms | 74 ms | 361 ms |
+
+Each sample is the difference in file modification times for the same local action, first pending and then confirmed. A read-only observer sampled the Mac's atomic saves approximately every 3 ms and recorded the sequence, square, confirmation number and timing. This includes the peer's validation, save and reply. It excludes waiting for a player or UI automation to choose a square. The phone's tap-to-display latency was not measured. The Mac was still online. A full game under the specified airplane-mode conditions and a run with both physical apps updated remain open.
 
 ## Required physical checks
 
@@ -38,11 +85,13 @@ Use fresh test installs or dedicated test devices. Preserve existing games and s
 
 For a short iPhone–Mac smoke test, launch the signed apps, unplug USB and open Nearby on both. Make sure the phone has Wi-Fi on without joining a network and has no hotspot. Compare the 12 characters on both displays. The inviter can play C4 and the other player E3. Look for 3–3, Black to play and the same match and position on both devices. While connected, `nettop -n -m tcp -p "$(pgrep -x AeroBoard)" -L 1 -J interface,state,bytes_in,bytes_out` on the Mac shows the actual interface of the established connection when only one AeroBoard instance is running. A short exchange leaves the full interruption and radio checks below open.
 
+To retest the stalls, resume the same game on both devices. Keep both boards in the foreground and leave them untouched for at least 60 seconds. Sample the command above with `-L 65 -s 1`. Check for a single established direct flow with increasing byte counts. Then alternate several moves with 5–25 seconds to think. Record the number of spontaneous reconnects, time from each tap until confirmation, and the final position on both devices. Time any deliberate interruption separately. Omit addresses, device identifiers and keys from shared logs.
+
 | Scenario | Hardware and OS | Radio and permission conditions | Status |
 |---|---|---|---|
 | Fresh offline game | Physical iPhone | All radios off and no wired connection, first launch before granting any local-network access | Pending |
 | Fresh offline game | Mac | All radios off and Ethernet disconnected | Pending. Only process-level network denial tested |
-| Direct reconnection | iPhone 16 Pro and MacBook Air | USB unplugged, phone off home Wi-Fi, Mac online | Six more moves confirmed on peer-to-peer Wi-Fi. Intermittent stalls |
+| Direct reconnection | iPhone 16 Pro and MacBook Air | USB unplugged, phone off home Wi-Fi, Mac online | Original build stalled. Updated Mac completed 34 further actions without reconnecting |
 | Nearby | Two physical iPhones | Airplane mode, Wi-Fi manually re-enabled, no joined network, no hotspot or internet | Pending |
 | Nearby | Physical iPhone and Mac | Same phone settings, Mac Wi-Fi on but unassociated, no Ethernet, hotspot, shared network or internet | Pending |
 
@@ -64,11 +113,12 @@ cargo test --locked --test reversi -- --nocapture
 IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo clippy --locked --target aarch64-apple-ios --bin aeroboard -- -D warnings
 IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo clippy --locked --target aarch64-apple-ios-sim --bin aeroboard -- -D warnings
 cargo run --locked --example probe
+cargo test --locked --lib idle_session_and_path_changes -- --ignored --nocapture
 cargo test --locked --test apple_peer -- --ignored --nocapture --test-threads=1
 ```
 
-- All 25 default tests passed on macOS. The three opt-in cases are two Mac Network.framework tests and one simulator pairing test. Both iOS targets passed Clippy. The Cargo workspace commands used no package substitutions.
-- On ARM64 Linux, all 21 portable tests passed with `cargo test --offline --locked --workspace` inside the official `rust:1.100.1-slim` container (arm64 digest `sha256:4e4881bdd28ccff20817061dbc2a2d40c1086887ef3a28f9255020012b9a241c`). Docker used `--network none`, two CPUs, a 1536 MiB limit, a read-only source mount and a staged crates.io cache. Without a populated cache use `cargo fetch --locked --target aarch64-unknown-linux-gnu` before disconnecting. The four Apple-specific default tests cover worker lifecycle, the offline flow, ambiguous names and the final-score display.
+- All 28 default tests passed on macOS, including three new timing tests for heartbeat spacing, path changes and receipt deadlines. The four opt-in cases cover three Mac Network.framework tests and one simulator pairing test. Both iOS targets passed Clippy. The Cargo workspace commands used no package substitutions.
+- On ARM64 Linux, all 21 portable tests passed with `cargo test --offline --locked --workspace` inside the official `rust:1.100.1-slim` container (arm64 digest `sha256:4e4881bdd28ccff20817061dbc2a2d40c1086887ef3a28f9255020012b9a241c`). Docker used `--network none`, two CPUs, a 1536 MiB limit, a read-only source mount and a staged crates.io cache. Without a populated cache use `cargo fetch --locked --target aarch64-unknown-linux-gnu` before disconnecting. The seven Apple-specific default tests cover network timing, worker lifecycle, the offline flow, ambiguous names and the final-score display.
 - Rules tests cover the opening, rejected inputs, edge masks, simultaneous eight-way captures, passes, early termination and draws. An independent implementation walks rows, columns and diagonals for both colors on more than 4,000 reachable boards. A canonical SHA-256 fixture checks the opening, C4 and E3.
 - Each AI played itself twice with its full production budget. Both logs and scores matched for each level. Easy took 63 actions and finished 9–55, Medium 60 and 23–41, Hard 62 and 34–29. Hard finished with an empty square. These cases measure determinism.
 - Store tests reload after every action, including passes. They cover truncated, incompatible and forged saves, stale writers and separate AI copies. Worker tests reject stale taps and discard a cancelled search even when a resumed position has the same digest.
@@ -120,6 +170,7 @@ The save override is compiled only in debug builds. Use a checkout without space
 - In the iPhone SE (3rd generation) simulator, 375 × 667 pt, the expanded offline run took 89.783 s for two tests. It checked the help screen, Hard and Easy selection, restart, 64 accessible squares, four visible corners and the precise opening. Tapping C4 yielded the Medium AI's E3 for 3–3. A cold relaunch and Resume restored the position. Real NSH taps played to 7–57, then Rematch yielded three White replies.
 - The same two tests passed on an iPhone 18 Pro Max simulator at 440 × 956 pt in 203.561 s. The home, opening and rematch screenshots show the layout clear of the system status and gesture areas. These are XCTest durations including automation delays.
 - The expanded SE-to-Mac run took 93.70 s including XCTest startup. The simulator declined a Mac invitation, invited back, matched both codes and played C4. The pair recovered at action 2 after one background transition and two terminations. The measured recovery intervals were approximately 1.12, 6.86 and 7.05 s including app return. Both connection directions succeeded. The game reached 62 actions and 19–45 at 66.13 s after the Mac worker started. The UI compared both scores, agreed to rematch, handled disconnect and confirmed two shared games plus an independent Medium AI copy. The completed shared game reopened offline.
+- On 18 December the same SE simulator test with both endpoints updated passed in 286.93 s including XCTest startup. The Mac worker observed three planned interruptions and resumed the same position after 2.17, 14.41 and 15.33 s, including the simulator's return or relaunch and selection of Resume. Both sides finished at 19–45 in 62 actions and their complete signed histories and confirmed digests matched. The end-to-end timings for deliberate app termination include time outside the game.
 - The Pro Max simulator and Mac completed the same sequence in 108.17 s. The Mac observed the first invitation declined at 3.80 s and a verified connection at 6.71 s from worker startup. Recovery took 2.03, 7.63 and 7.03 s. All three returns matched the pre-interruption stamp at action 2 and the same visible legal moves. Both ended at 19–45 after 62 actions at 68.20 s. After the rematch began, the test reopened both original files, validated each independently and compared the full signed histories and confirmed digests. They matched.
 - The Mac UI test took 65.432 s. A pointer click on C4 and two Down keys followed by Return produced F3 and a C5 reply for 3–5. It resized from a 548 × 780 pt window to 396 × 633 pt, checked all corners, used Escape and Resume, played to 10–54 in 65 actions and used Command-R to start a separate game.
 
