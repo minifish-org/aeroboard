@@ -1,6 +1,6 @@
 # AeroBoard
 
-A Reversi table for two nearby travelers on iPhone and Mac. Players pair in person over Apple peer-to-peer networking. Router-free operation still needs the [physical device tests](docs/validation.md).
+A Reversi table for two nearby travelers on iPhone and Mac. A physical iPhone and Mac resumed a game over peer-to-peer Wi-Fi and exchanged six more moves. Some confirmations took 14–19 seconds during reconnection. [Full airplane-mode testing](docs/validation.md#required-physical-checks) remains open.
 
 For a solo game, the optional opponent uses a small Rust search. It works offline from first launch. There are no model weights, accounts, servers or asset downloads. A human match never starts an AI search.
 

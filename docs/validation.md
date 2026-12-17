@@ -6,6 +6,32 @@ The rules, AI, persistence, TLS, two-peer recovery and native UI have been exerc
 
 Runs on 17 December 2026 used a MacBook Air (Mac16,12, Apple M4, 16 GB), macOS 27.2.1 (26B131), Xcode 27.2 (27B52), iOS SDK 27.2, simulator runtime 27.2 (24B8117), rustc and Cargo 1.100.1. The simulator used host networking. During the large simulator run the host had Wi-Fi on with the default IPv4 route over Wi-Fi, and Bluetooth on. The host's network settings were left unchanged. No Local Network prompt appeared in Play AI. Terminal discovery and simulator success cannot tell us the signed iPhone app's permission state.
 
+## First physical iPhone run
+
+17 December 2026, Singapore time, MacBook Air as above and iPhone 16 Pro on iOS 27.2.1 (24B156). USB pairing initially showed Developer Mode disabled. After enabling it, restarting and confirming, the phone auto-locked during setup. CoreDevice reported error 12040 with underlying 10003. Unlocking the phone and keeping it awake until the developer services became available resolved the failure.
+
+With the phone connected, `IOS_TEAM="$TEAM_ID" DEVICE_ID="$PHONE_UDID" PROFILE=release scripts/apple.sh device` registered the iPhone and obtained a development profile. The optimized bundle passed `codesign --verify --strict`. The embedded profile covered the device and signing certificate. The signed entitlements matched the app ID and team and allowed development debugging. The binary UUID matched the Cargo release executable. The signed bundle was 13,688,372 bytes. `xcrun devicectl device install app` and `xcrun devicectl device process launch` succeeded. Both the app inventory and the running process were checked on the phone at 23:33. The installed version was 0.1.0 (1).
+
+The first Mac invitation was received by the debug build. The development-signed Mac release was open separately at Home. Network.framework reported the Mac browser ready at 23:33:55 and the incoming connection ready on `en0` at 23:34:28. Both endpoints confirmed pairing and the shared game was saved at 23:34:51. USB was still attached and Mac Wi-Fi was active with its default route on `en0`. Mac Bluetooth was on. These timestamps include human input time. This exchange establishes a working local connection only.
+
+After the unused Mac window was closed and the cable disconnected, the phone played Black E6 at 23:36:02 and the Mac replied White F6 at 23:36:22. Both moves were signed and confirmed in the Mac save. The board showed 3–3 with Black to play. The established TCP flow still used `en0`. Unplugging alone did not test peer-to-peer Wi-Fi.
+
+### Direct Wi-Fi and recovery
+
+The phone user then confirmed Wi-Fi was enabled and the phone had stopped joining the home network. USB stayed disconnected. The Mac remained online over Wi-Fi. At 23:41:30 the saved match reconnected with its original score and turn. Network.framework logged a ready channel on `awdl0` and process-scoped `nettop` showed the established AeroBoard TCP connection on that interface. The Mac's default route stayed on `en0`. The connection was observed passively. The app uses the public Network.framework peer-to-peer option.
+
+| Local time | Direct play on the same match | Result on Mac |
+|---|---|---|
+| 23:41:56–23:42:22 | Black F5, White D6, Black C3 | Five moves confirmed, 6–5 |
+| 23:42:29–23:42:48 | White D3 | Six confirmed after recovery, 4–6 |
+| 23:42:49–23:43:12 | Black E3, White F4 | Eight confirmed after recovery, 3–9 |
+
+The Mac displayed Connected at move 8. A separate read-only `Store::load` of the real Mac save checked the checksum, both players' signatures, local key, legal replay and resulting digest. All eight actions were confirmed in order with Black next. Returning to Home left Resume available. No phone save or signing keys were copied into the repository.
+
+**Limitation.** Direct play stalled repeatedly. New TCP connections became ready at 23:41:53.993, 23:42:20.727, 23:42:47.936 and 23:43:12.047. The Mac's local save took about 19 seconds after D3 and 14 seconds after F4 to show confirmation. These include reconnection time. During radio changes, a 45-second search also expired and required Reconnect. Recovery kept the original history. The cause of the stalls is unresolved. For the next run, record transport activity and acknowledgment timing across several idle intervals longer than 20 seconds.
+
+This was a short direct reconnection and move exchange. The initial invitation used the LAN. Local Network worked on both devices, but the initial authorization states and phone Bluetooth, cellular, airplane mode and hotspot settings were not independently recorded. A fresh invitation without shared infrastructure, a full offline match and the two-iPhone test remain open.
+
 ## Required physical checks
 
 Use fresh test installs or dedicated test devices. Preserve existing games and saved network settings. Start with the [build and signing procedure](../README.md#install-on-a-physical-iphone). Record separate runs for each device pair. Follow applicable airline rules.
@@ -16,6 +42,7 @@ For a short iPhone–Mac smoke test, launch the signed apps, unplug USB and open
 |---|---|---|---|
 | Fresh offline game | Physical iPhone | All radios off and no wired connection, first launch before granting any local-network access | Pending |
 | Fresh offline game | Mac | All radios off and Ethernet disconnected | Pending. Only process-level network denial tested |
+| Direct reconnection | iPhone 16 Pro and MacBook Air | USB unplugged, phone off home Wi-Fi, Mac online | Six more moves confirmed on peer-to-peer Wi-Fi. Intermittent stalls |
 | Nearby | Two physical iPhones | Airplane mode, Wi-Fi manually re-enabled, no joined network, no hotspot or internet | Pending |
 | Nearby | Physical iPhone and Mac | Same phone settings, Mac Wi-Fi on but unassociated, no Ethernet, hotspot, shared network or internet | Pending |
 
