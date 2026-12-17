@@ -1,22 +1,35 @@
 # AeroBoard
 
-Reversi for iPhone and Mac. Play against a local computer or invite a second player in Nearby. The app has no account, server, model download or runtime asset fetch. Only Nearby and resuming a shared match start the radio.
+A Reversi table for two nearby travelers on iPhone and Mac. Players pair in person over Apple peer-to-peer networking. Router-free operation still needs the [physical device tests](docs/validation.md).
 
-## Build
+For a solo game, the optional opponent uses a small Rust search. It works offline from first launch. There are no model weights, accounts, servers or asset downloads. A human match never starts an AI search.
 
-Use the stable Rust toolchain with an Apple silicon Mac and Xcode selected as the active developer directory. The checked-in lock file pins the dependency graph. The first build needs the crates and toolchains. Playing does not.
+## Play
+
+- For **Nearby**, turn on Wi-Fi, open Nearby on both devices and allow Local Network if prompted. Pick the name on the other screen. Compare all 12 verification characters in person before accepting on both devices. Cancel if any differ. The inviter starts as Black.
+- To practice alone, choose Easy, Medium or Hard and tap **Play AI**. You start as Black.
+- Tap a gold ring to place a disc. A dot marks the last move. Forced passes are automatic. The higher disc count wins when both players are out of moves.
+- On Mac, click a target or use the arrow keys and Return. Return without a selection plays the first legal move. Escape goes back. Command-N starts an AI game. Command-R restarts an AI game or requests a rematch at game end. Rematches switch colors.
+- Each move is saved automatically. **Resume** lists games with the newest first. If interrupted, open the same short game ID on both devices. If automatic recovery has stopped, tap **Reconnect**. **Continue vs AI** creates a separate Medium game after confirmation. The shared game stays intact. Reading an agreed final score is offline.
+
+## Build and launch
+
+Use an Apple silicon Mac with a current stable Rust toolchain, the full Xcode selected and the desired simulator runtime installed. The tested versions are in [validation](docs/validation.md). Cargo.lock pins the dependency graph. The first build needs the crates and SDKs. The app bundles its runtime resources.
 
 ```sh
 rustup target add aarch64-apple-ios-sim aarch64-apple-ios
 scripts/apple.sh mac run
 xcrun simctl list devices available
-# Set SIM_ID to the UDID of the simulator to use.
-xcrun simctl bootstatus "$SIM_ID" -b
+# Set SIM_ID to the intended iPhone simulator UDID.
 SIM_ID="$SIM_ID" scripts/apple.sh sim run
 scripts/apple.sh device
 ```
 
-The script creates standalone apps under `target/apple/{mac,sim,device}/{debug,release}`. Set `PROFILE=release` for an optimized build. It uses ad hoc signing on Mac and Simulator by default. Set `MAC_SIGN_IDENTITY` to a local signing identity for a stable identity across Mac builds. For an iPhone, supply an Apple Development identity, a matching development profile covering `org.minifish.aeroboard` and the registered device, and enable Developer Mode. Without credentials the device command only builds. Keep these files outside Git.
+Omit `run` to build only. For an optimized build set `PROFILE=release`. The script stages a standalone `AeroBoard.app` under `target/apple/{mac,sim,device}/{debug,release}` using the selected target and profile. It uses ad hoc signing on Mac and Simulator. Set `MAC_SIGN_IDENTITY` to an installed certificate name for a stable Mac identity. The builds target macOS 14+ and iPhone portrait on iOS 17+. See the test log for the OS versions exercised here.
+
+### Install on a physical iPhone
+
+Use a local Apple Development identity, a matching development provisioning profile covering `org.minifish.aeroboard` and the registered phone, and a paired, unlocked phone with Developer Mode enabled. Keep signing files outside the repository. Use the corresponding identifier from each list and set `PROFILE_PATH` to the absolute path to the profile.
 
 ```sh
 security find-identity -v -p codesigning
@@ -24,16 +37,39 @@ xcrun devicectl list devices
 IOS_SIGN_IDENTITY="$IDENTITY" IOS_PROFILE="$PROFILE_PATH" DEVICE_ID="$PHONE" scripts/apple.sh device run
 ```
 
-Both entry points call the native `AppSource::Rust` API in NSH 0.10.0 (crate metadata revision `292a3489fbffc1002c8f6b70df44212d704f5316`). Default features are off. NSH supplies the UIKit scene delegate and AppKit host. No Swift or Objective-C app bootstrap is needed.
+Without signing inputs the device command only cross-compiles and packages. It cannot install the result. The script does no automatic enrollment, distribution or notarization.
 
-## Check
+## Verification
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-# macOS only. Intentionally starts Bonjour and may ask for Local Network access.
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# Native UI tests. Use a dedicated simulator with no important data.
+SIM_ID="$SIM_ID" scripts/test-ios.sh
+scripts/test-mac.sh
+scripts/test-mac.sh offline
+
+# Opt-in network tests on macOS. These start Bonjour.
 cargo run --locked --example probe
+cargo test --locked --test apple_peer -- --ignored --nocapture --test-threads=1
+SIM_ID="$SIM_ID" scripts/test-ios.sh nearby
 ```
 
-The probe runs two independent radios in one process, checks discovery in both directions, compares the two channel bindings and exchanges invite, accept, ping and pong. See [validation](docs/validation.md) for measurements and the physical-device procedure.
+The test scripts build debug apps and use fresh save directories. The Mac test brings its window to the foreground and sends clicks and keys. Its optional `offline` mode runs that app under a network-denying profile on Macs with `sandbox-exec`. The simulator test records screenshots. Its Nearby run pairs the iPhone UI with a Mac game worker. Both match the visible codes before confirming. Leave the chosen test session undisturbed. No physical device is exercised by these commands.
+
+## Code map
+
+| Area | Implementation |
+|---|---|
+| Rules and AI | [Bitboards and checked actions](src/rules.rs), [bounded negamax](src/ai.rs). Easy uses depth 1 and 128 nodes, Medium 3 and 4,000, Hard 6 and 40,000. A completed iteration always wins over a partial one. |
+| Games and saves | [Versioned replay and signed actions](src/game.rs), [atomic per-match files](src/store.rs). Keep save files private. Shared saves contain the local pairing key. |
+| Nearby | [TLS verification](src/pairing.rs), [framing](src/framing.rs), [session protocol](src/protocol.rs), [Apple network adapter](src/nearby/). The [trust and recovery notes](docs/nearby.md) specify the canonical digest and limitations. |
+| Application | [Game worker](src/app.rs) and [native screens](src/ui.rs). Board and poster art use the NSH painter. The [icon](apple/AppIcon.svg) is bundled as a local PNG asset. |
+
+One Rust package keeps the engine, AI, wire protocol and persistence portable. Apple-only modules contain the radio, app worker and native UI. Both entry points use `AppSource::Rust` in NSH 0.10.0, with default features off. The crate metadata records revision `292a3489fbffc1002c8f6b70df44212d704f5316`. NSH supplies the UIKit scene delegate and AppKit host. The Swift source belongs only to XCTest. There is no embedded browser or JavaScript runtime.
+
+The checked-in icon is ready to build. After changing the SVG, regenerate its 1024 px PNG with `rsvg-convert apple/AppIcon.svg --output=apple/Assets.xcassets/AppIcon.appiconset/AppIcon.png`.
+
+The travel palette and framed board draw on the AeroRoute design reference. AeroRoute remains a separate future game. This build implements only Reversi.

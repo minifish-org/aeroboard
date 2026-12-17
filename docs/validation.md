@@ -1,27 +1,123 @@
 # AeroBoard validation
 
-## Physical acceptance protocol
+## What the evidence covers
 
-Record each run separately. Use a debug build with a distinct test save directory or a fresh install. Preserve existing games. Obtain consent from both testers and follow airline rules.
+The rules, AI, persistence, TLS, two-peer recovery and native UI have been exercised locally. The cross-platform Nearby run used an iOS simulator and a Mac worker on **one machine**. Neither that run, a shared LAN, nor the two-Mac-worker probe establishes router-free or airplane-mode operation. There was no connected physical iPhone or Apple Development identity with a matching device profile. Installation and radio tests on hardware remain open.
 
-1. Record hardware models, OS builds, build identifier, prior Local Network permission, elapsed times and radio states. On each phone turn on airplane mode, then turn Wi-Fi back **on** manually. Forget or leave nearby networks for this test. Check that neither device joined a network, neither is a hotspot, and neither has internet. Record Bluetooth state on both. Repeat with one Mac, with Ethernet unplugged and other network links disabled. Record prerequisites rather than assuming a particular radio combination works.
-2. Open Nearby on both, allow Local Network when prompted, time discovery and compare each player's short identifier. Invite, decline, invite again. Accept only after comparing the **entire** verification code in person on both displays. Check cancellation, simultaneous invites, refusal of a mismatched code, denial of Local Network, Wi-Fi off and a peer leaving the list. Record exact errors and recovery.
-3. Play through a forced pass to game end. Interrupt midway by locking one device, terminating the app and toggling Wi-Fi. Confirm play pauses. Resume the same saved game on both. Check that another player cannot resume it. Compare the board, side to move, action count, digest and final scores. Test rematch. Separately branch a paused game to AI and make sure the original is still available on both devices.
-4. For the offline test start fresh with **all** radios off and no wired link. Play AI must launch without a permission prompt. Complete a game, kill and resume after a move, try all difficulties and rematch. Check small-screen taps, safe areas, VoiceOver and Reduce Motion. On Mac resize the window and play with both pointer and keyboard.
+Runs on 17 December 2026 used a MacBook Air (Mac16,12, Apple M4, 16 GB), macOS 27.2.1 (26B131), Xcode 27.2 (27B52), iOS SDK 27.2, simulator runtime 27.2 (24B8117), rustc and Cargo 1.100.1. The simulator used host networking. During the large simulator run the host had Wi-Fi on with the default IPv4 route over Wi-Fi, and Bluetooth on. The host's network settings were left unchanged. No Local Network prompt appeared in Play AI. Terminal discovery and simulator success cannot tell us the signed iPhone app's permission state.
 
-| Test | Hardware, OS | Permission, network and radios | Timing and observations |
+## Required physical checks
+
+Use fresh test installs or dedicated test devices. Preserve existing games and saved network settings. Start with the [build and signing procedure](../README.md#install-on-a-physical-iphone). Record separate runs for each device pair. Follow applicable airline rules.
+
+| Scenario | Hardware and OS | Radio and permission conditions | Status |
 |---|---|---|---|
-| Offline fresh install | Physical iPhone pending | All radios off | Pending |
-| Nearby | Two physical iPhones pending | Airplane mode, Wi-Fi on, no infrastructure | Pending |
-| Nearby | Physical iPhone and Mac pending | No shared network, no internet | Pending |
+| Fresh offline game | Physical iPhone | All radios off and no wired connection, first launch before granting any local-network access | Pending |
+| Fresh offline game | Mac | All radios off and Ethernet disconnected | Pending. Only process-level network denial tested |
+| Nearby | Two physical iPhones | Airplane mode, Wi-Fi manually re-enabled, no joined network, no hotspot or internet | Pending |
+| Nearby | Physical iPhone and Mac | Same phone settings, Mac Wi-Fi on but unassociated, no Ethernet, hotspot, shared network or internet | Pending |
 
-A simulator, a shared LAN or two instances on one Mac cannot establish airplane-mode or router-free compatibility.
+1. Record both models, OS builds, build identifier, Local Network permission before and after, Wi-Fi association, cellular, Bluetooth, hotspot, wired link and actual internet reachability. Record any system prerequisites. Do not assume a Bluetooth setting works. Note timing separately for launch, mutual discovery, invitation, acceptance and reconnect.
+2. With **all radios off**, launch fresh. Play AI must offer four Black moves without prompting for network access. Complete a game, terminate and resume after a move, switch difficulties and rematch. Check labels and targets with VoiceOver, Reduce Motion and safe areas. On Mac use pointer, arrows and Return, resize and reopen.
+3. Configure the first Nearby pair as in the table. Open Nearby on both devices and allow Local Network. Compare names. Invite, decline, invite again, cancel and try crossed invitations. Confirm only after matching **all 12 characters** on both displays. Verify refusal on mismatch and that no match starts after a one-sided confirmation.
+4. Complete a game including a forced pass. Midway, lock one device, terminate the app and interrupt Wi-Fi in separate trials. Verify the other side pauses. Open the same game ID on both. Check that an unrelated player cannot resume it. Verify the same last move, board, turn, action count, displayed digest prefix and final score. Start a rematch and confirm colors switch. Separately, continue a paused game against AI and verify both original saves still reconnect.
+5. Test denial and subsequent authorization in Privacy & Security → Local Network. Test Wi-Fi off, a player leaving discovery and both players reopening Nearby. Record exact messages, elapsed times, observed failures and recovery. Repeat the full sequence with iPhone and Mac. Record any unsupported combinations instead of inferring support from the simulator.
 
-## Development host
+## Automated checks
 
-On 2026-12-17, Apple silicon MacBook Air, macOS 27.2.1 (26B131), Xcode 27.2 (27B52), iOS SDK 27.2, rustc 1.100.1. No physical iPhone or Apple Development identity was available. The Mac's existing network and radio settings were left in place.
+The following commands ran from the repository root. Network tests are opt-in. The default suite does not browse or advertise.
 
-- `cargo run --locked --example probe` in a terminal on this Mac found both Bonjour instances at 991 ms, matched the TLS channel codes at 1.018 s and received pong at 1.019 s from process start. No app-specific permission state was inferred from the terminal. This is single-host evidence only.
-- Built and launched a minimal NSH root with both package commands. The iPhone SE (3rd generation) iOS 27.2 simulator showed the native screen at 375 × 667 pt. The first Mac process lacked a visible window. Switching to an explicit NSH desktop window produced a visible 548 × 748 pt content area. An install attempted while the test simulator was shut down failed with CoreSimulator 405. Booting it with `simctl bootstatus -b` before install worked.
-- iPhone SE (3rd generation), iOS 27.2, clean isolated save folder. The first `scripts/test-ios.sh` run took 59.181 s. The real NSH buttons accepted Play AI and C4, the Medium AI answered E3 (3–3), and after termination and relaunch Resume restored the game. The test tapped legal squares through a 7–57 final score, then tapped Rematch and found three legal White replies. No Local Network prompt appeared. The simulator used normal host networking. A double-digit score caused a wrapped player label in the first screenshot, so the player cards were adjusted.
-- On Mac the accessibility tree listed the four legal opening buttons. Pointer C4 received E3 for 3–3, then arrow navigation and Return produced a second move followed by the AI's C5 (3–5). A longer automated keyboard run was interrupted by the desktop controller.
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo test --locked --test reversi -- --nocapture
+IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo clippy --locked --target aarch64-apple-ios --bin aeroboard -- -D warnings
+IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo clippy --locked --target aarch64-apple-ios-sim --bin aeroboard -- -D warnings
+cargo run --locked --example probe
+cargo test --locked --test apple_peer -- --ignored --nocapture --test-threads=1
+```
+
+- All 25 default tests passed on macOS. The three opt-in cases are two Mac Network.framework tests and one simulator pairing test. Both iOS targets passed Clippy. The Cargo workspace commands used no package substitutions.
+- On ARM64 Linux, all 21 portable tests passed with `cargo test --offline --locked --workspace` inside the official `rust:1.100.1-slim` container (arm64 digest `sha256:4e4881bdd28ccff20817061dbc2a2d40c1086887ef3a28f9255020012b9a241c`). Docker used `--network none`, two CPUs, a 1536 MiB limit, a read-only source mount and a staged crates.io cache. Without a populated cache use `cargo fetch --locked --target aarch64-unknown-linux-gnu` before disconnecting. The four Apple-specific default tests cover worker lifecycle, the offline flow, ambiguous names and the final-score display.
+- Rules tests cover the opening, rejected inputs, edge masks, simultaneous eight-way captures, passes, early termination and draws. An independent implementation walks rows, columns and diagonals for both colors on more than 4,000 reachable boards. A canonical SHA-256 fixture checks the opening, C4 and E3.
+- Each AI played itself twice with its full production budget. Both logs and scores matched for each level. Easy took 63 actions and finished 9–55, Medium 60 and 23–41, Hard 62 and 34–29. Hard finished with an empty square. These cases measure determinism.
+- Store tests reload after every action, including passes. They cover truncated, incompatible and forged saves, stale writers and separate AI copies. Worker tests reject stale taps and discard a cancelled search even when a resumed position has the same digest.
+- A synthetic 120-action log with full-size signatures on every entry fits one recovery frame. The receiver decoded it in 4 KiB chunks. Legal replay is checked separately.
+- TLS tests exchange fragmented records, require both private keys and reject impostors in either direction and changed reconnect pins. The message tests split and combine JSON frames and inject malformed input. In-memory peers test incompatible versions and opening positions, signatures, illegal turns, repeated and stale messages, lost receipts, a signed reply overtaking its receipt, a lost action, divergent signed histories, rematch contention and persistence failure before acknowledgment. A full recovery run compares signed histories and final scores.
+
+### Apple packaging
+
+Both the iPhone SE simulator and the packaged Mac app were launched again after moving Nearby above the optional solo controls. The Mac launch used the network denial below. A capture targeting only the AeroBoard window and a simulator screenshot verified the new button order. Full UI game timings below predate the home-screen reorder. The Mac test now asserts the score directly and omits desktop captures. Both updated XCTest targets built with `xcodebuild build-for-testing`.
+
+```sh
+scripts/apple.sh mac
+SIM_ID="$SIM_ID" scripts/apple.sh sim run
+scripts/apple.sh device
+PROFILE=release scripts/apple.sh mac
+PROFILE=release scripts/apple.sh device
+```
+
+The debug bundles have arm64 executables targeting macOS 14.0, iOS Simulator 17.0 and iOS 17.0. Checks used `xcrun vtool -show-build`, `xcrun lipo -archs`, `otool -L` and the bundled Info.plist files. They link Network and AppKit or UIKit. No direct WebKit or JavaScriptCore dependency was present. The exact Bonjour declaration was `_aeroboard._tcp`. The Mac and simulator builds passed `codesign --verify --strict` with ad hoc signatures. The device builds have no provisioning profile.
+
+### Process-scoped offline run
+
+On the test Mac, `sandbox-exec` denied a loopback bind with EPERM. The worker test under the same policy passed in 10.38 s and again in 10.50 s, starting from an empty directory, reopening from disk, finishing 7–57 and rematching. The packaged debug Mac app also opened a 548 × 780 pt window with no open internet sockets in a separate fresh profile under this policy. Sampled CPU time went from 0.97 s at 8 s elapsed to 1.02 s at 39 s. This short sample measures idle behavior only. The host retained its radios.
+
+`scripts/test-mac.sh offline` ran the entire Mac UI test under the policy in 109.117 s. The script launched the app with a fresh profile. XCTest verified the restricted process ID before play and after the rematch. The two mode-0600 files recorded 65 actions at 10–54 and one action at 4–1. The final capture was occluded by another window, so the run's captures were discarded. The process checks and saved scores are the evidence for this run.
+
+```sh
+mkdir -p target/apple
+printf '%s\n' '(version 1) (allow default) (deny network*)' > target/apple/offline.sb
+MACOSX_DEPLOYMENT_TARGET=14.0 \
+CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="/usr/bin/sandbox-exec -f $PWD/target/apple/offline.sb" \
+cargo test --locked --test offline -v
+scripts/apple.sh mac
+AEROBOARD_SAVES="$(mktemp -d)" /usr/bin/sandbox-exec -f "$PWD/target/apple/offline.sb" \
+  target/apple/mac/debug/AeroBoard.app/Contents/MacOS/AeroBoard
+```
+
+The save override is compiled only in debug builds. Use a checkout without spaces for the Cargo runner command. This command uses the macOS test host's sandbox utility. It is not part of the app.
+
+### Native and network measurements
+
+- The initial `probe` found both Bonjour instances at 991 ms from process start. Matching TLS channel codes arrived at 1.018 s and invite, accept, ping and pong finished at 1.019 s. A repeat discovered both at 973 ms and finished at 990 ms. Both radios lived in one process.
+- Two Mac workers with separate profiles resolved crossed invitations, suspended at action 6, restarted a worker at 12 and finished with identical signed histories after 64 actions, Black 19 and White 45. The first run including a color-swapped rematch took 8.73 s. A separate test declined, cancelled, rejected a stale code and observed a peer disappearing. Neither test selected an unrelated nearby participant.
+- In a further run, the first game and rematch took 12.56 s. After Black played D3, White disconnected, made an AI copy and played against it. Both players then rejoined the original board and played a different White move. The copy's digest stayed unchanged. The two human histories agreed again at 14.07 s.
+- In the iPhone SE (3rd generation) simulator, 375 × 667 pt, the expanded offline run took 89.783 s for two tests. It checked the help screen, Hard and Easy selection, restart, 64 accessible squares, four visible corners and the precise opening. Tapping C4 yielded the Medium AI's E3 for 3–3. A cold relaunch and Resume restored the position. Real NSH taps played to 7–57, then Rematch yielded three White replies.
+- The same two tests passed on an iPhone 18 Pro Max simulator at 440 × 956 pt in 203.561 s. The home, opening and rematch screenshots show the layout clear of the system status and gesture areas. These are XCTest durations including automation delays.
+- The expanded SE-to-Mac run took 93.70 s including XCTest startup. The simulator declined a Mac invitation, invited back, matched both codes and played C4. The pair recovered at action 2 after one background transition and two terminations. The measured recovery intervals were approximately 1.12, 6.86 and 7.05 s including app return. Both connection directions succeeded. The game reached 62 actions and 19–45 at 66.13 s after the Mac worker started. The UI compared both scores, agreed to rematch, handled disconnect and confirmed two shared games plus an independent Medium AI copy. The completed shared game reopened offline.
+- The Pro Max simulator and Mac completed the same sequence in 108.17 s. The Mac observed the first invitation declined at 3.80 s and a verified connection at 6.71 s from worker startup. Recovery took 2.03, 7.63 and 7.03 s. All three returns matched the pre-interruption stamp at action 2 and the same visible legal moves. Both ended at 19–45 after 62 actions at 68.20 s. After the rematch began, the test reopened both original files, validated each independently and compared the full signed histories and confirmed digests. They matched.
+- The Mac UI test took 65.432 s. A pointer click on C4 and two Down keys followed by Return produced F3 and a C5 reply for 3–5. It resized from a 548 × 780 pt window to 396 × 633 pt, checked all corners, used Escape and Resume, played to 10–54 in 65 actions and used Command-R to start a separate game.
+
+## Reproduce the UI runs
+
+```sh
+scripts/test-mac.sh
+scripts/test-mac.sh offline
+xcrun simctl list devicetypes
+xcrun simctl list runtimes
+# Select the corresponding installed runtime. Example from this validation.
+SIM_ID="$(xcrun simctl create 'AeroBoard Small' com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation com.apple.CoreSimulator.SimRuntime.iOS-27-2)"
+SIM_ID="$SIM_ID" scripts/test-ios.sh
+SIM_ID="$SIM_ID" scripts/test-ios.sh nearby
+xcrun simctl shutdown "$SIM_ID"
+# Repeat with com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max.
+```
+
+The native test project contains only the XCTest runner. The Mac script uses the built app URL. The simulator script installs the built Rust executable and selects the app by bundle ID. Tests use fresh per-run save folders. The two Nearby test runners exchange observed names, pairing codes, final score and test sequencing signals in a temporary directory owned by XCTest. The app has no test transport or verification bypass. Authentication, signed actions, persistence and recovery all travel through production paths. Results go under `target/apple/{UITests,MacUITests}/Logs/Test`. The simulator tests include named screenshots. Open the desired `.xcresult` in Xcode or use `xcrun xcresulttool export attachments --path "$RESULT" --output-path "$OUTPUT"`.
+
+## Failures found and corrections
+
+- An implicit NSH Mac root started without a window. An explicit desktop window fixed it. Installing before boot caused CoreSimulator error 405. The simulator scripts now wait for boot.
+- Launching a network-restricted child from inside the XCTest runner failed with “Operation not permitted”. The offline script now starts the app under that policy before attaching the runner.
+- XCTest stalled in preparation before launching AeroBoard on the first large-simulator run. Restarting that dedicated simulator cleared the stall. Both tests then ran to completion.
+- A first Pro Max Nearby test failed an XCTest background-state assertion and stalled in asynchronous teardown. The Mac had observed a disconnect and stopped searching after its 45-second window. The test now waits for the Mac to observe each interruption, checks recovery of the same stamp after returning and terminates the tested app in the test body. The product's reconnect timeout was unchanged.
+- A double-digit score wrapped the player label on the first SE screenshot. Reduced card padding and a single-line name fixed it. Mac automation initially checked a window while it was occluded. NSH reported background and correctly suspended play. The test now brings its window forward before waiting for a turn.
+- On a repeated worker restart, one peer stopped dialing before the other browser caught up. Reconnect now retains the advertisement and retries early failures within the same bounded window. Eight consecutive two-worker runs then completed in 8.67–12.89 s.
+- A trial of the extra Network.framework local-only listener option caused Mac-to-simulator connection resets despite successful Bonjour discovery. The reverse direction worked. A Mac-first invitation reproduced it. Removing just this option allowed the same invitation and both reconnect directions to succeed. The final app uses `local.` Bonjour scope, the default inbound listener scope and mutual TLS verification on all targets. See [trust model](nearby.md).
+- Duplicating the last move while a rematch offer was pending produced “Unexpected message for this match” in the in-memory test. The previous game now continues to validate and acknowledge retries until both players accept the new one. The same regression test passed after this change.
+
+## Dependency review
+
+`cargo audit` scanned 251 locked dependencies with the RustSec database. It reported one informational [unmaintained chrono advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html). Both `cargo tree --locked -i chrono` and `cargo tree --locked --target aarch64-apple-ios -i chrono` traced version 0.4.46 to `nsh-base` 0.10.0. It is a required dependency there even with default features off. AeroBoard does not use the NSH calendar, date picker or time field. The upstream advisory lists no patched version. Recheck on the next NSH update.
