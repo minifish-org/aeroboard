@@ -321,18 +321,15 @@ fn home(ui: Ui, w: f32, h: f32, state: &Screen) -> View {
                     FontWeight::MEDIUM,
                 )),
         )
-        .child(levels)
-        .child(
-            view()
-                .w_full()
-                .gap(px(10.))
-                .child(action("Play AI", Icon::Chip, true, move || {
-                    ui.go(Command::New(chosen))
-                }))
-                .child(action("Nearby", Icon::Nearby, false, move || {
-                    ui.go(Command::Nearby)
-                })),
-        )
+        .child(action("Nearby", Icon::Nearby, true, move || {
+            ui.go(Command::Nearby)
+        }))
+        .child(view().w_full().gap(px(10.)).child(levels).child(action(
+            "Play AI",
+            Icon::Chip,
+            false,
+            move || ui.go(Command::New(chosen)),
+        )))
         .child(has_saves.then(|| {
             let last = &state.library.entries[0];
             let what = last.level.map_or("Nearby", |l| l.label());
@@ -555,20 +552,17 @@ fn status(t: &Table) -> (String, String) {
     (turn.to_string(), info)
 }
 
-fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str, network: Option<&Status>) -> View {
-    let gap = if h < 685. { 9. } else { 15. };
-    let reserve = if matches!(network, Some(Status::Paused)) && !error.is_empty() {
-        42.
-    } else {
-        0.
-    };
-    let edge = (w - 20.)
-        .min(h - 237. - 4. * gap - reserve)
-        .clamp(220., 610.)
-        .floor();
-    let width = (w - 32.).min(edge.max(345.));
-    let (turn, detail) = match network {
-        Some(Status::Paused) if t.board.finished() && !t.pending && error.is_empty() => status(t),
+fn table_status(t: &Table, error: &str, network: Option<&Status>) -> (String, String) {
+    match network {
+        Some(Status::Paused) if t.board.finished() && !t.pending => {
+            // A peer leaving the results screen cannot undo an agreed score.
+            let (result, mut detail) = status(t);
+            if !error.is_empty() {
+                detail.push('\n');
+                detail.push_str(error);
+            }
+            (result, detail)
+        }
         Some(Status::Paused) => ("Game paused".to_string(), error.to_owned()),
         Some(Status::Reconnecting) => (
             "Reconnecting…".into(),
@@ -590,7 +584,48 @@ fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str, network: Option<&Status
             "Waiting for the other player.".into(),
         ),
         _ => status(t),
+    }
+}
+
+#[test]
+fn disconnect_preserves_only_an_agreed_final_score() {
+    use aeroboard::{game::Stamp, rules::Board};
+    let mut table = Table {
+        us: Side::Black,
+        level: None,
+        stamp: Stamp {
+            id: [1; 16],
+            seq: 60,
+            digest: [0; 32],
+        },
+        board: Board::from_bits(u64::MAX, 0, Side::Black).unwrap(),
+        last: None,
+        passed: None,
+        playable: false,
+        pending: true,
     };
+    let left = "Player left the game";
+    let paused = Some(&Status::Paused);
+    assert_eq!(table_status(&table, left, paused).0, "Game paused");
+    table.pending = false;
+    let (result, detail) = table_status(&table, left, paused);
+    assert_eq!(result, "You win");
+    assert!(detail.contains("Black 64") && detail.contains(left));
+}
+
+fn table(ui: Ui, w: f32, h: f32, t: &Table, error: &str, network: Option<&Status>) -> View {
+    let gap = if h < 685. { 9. } else { 15. };
+    let reserve = if matches!(network, Some(Status::Paused)) && !error.is_empty() {
+        42.
+    } else {
+        0.
+    };
+    let edge = (w - 20.)
+        .min(h - 237. - 4. * gap - reserve)
+        .clamp(220., 610.)
+        .floor();
+    let width = (w - 32.).min(edge.max(345.));
+    let (turn, detail) = table_status(t, error, network);
     let b = t.board;
     let stamp = t.stamp;
     let (rim, s) = art::board_size(edge);

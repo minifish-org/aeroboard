@@ -2,6 +2,7 @@
 //! Both app workers use isolated profiles. Never choose a third-party peer.
 #![cfg(target_os = "macos")]
 use aeroboard::{
+    ai::Level,
     app::{self, Command, Screen},
     nearby::room::Status,
     pairing::Peer,
@@ -257,4 +258,63 @@ fn discover_pair_interrupt_resume_finish_and_rematch() {
     assert_ne!(next.us, end.us);
     assert_eq!(next.stamp.seq, 0);
     println!("{:?} rematch agreed", start.elapsed());
+
+    // Make a real AI continuation, then reopen the human match and choose
+    // a different reply. Neither branch may import the other's actions.
+    let (black, white, white_dir) = if next.us == Side::Black {
+        (&a, &b, &right)
+    } else {
+        (&b, &a, &left)
+    };
+    black.send(Command::Place(next.stamp, 19));
+    let (_, white_view) = until(black, white, |x, y| {
+        [x, y]
+            .iter()
+            .all(|s| ready(s) && s.table.as_ref().unwrap().stamp.seq == 1)
+    });
+    let saved = white_view.table.unwrap();
+    let mut replies = squares(saved.board.legal());
+    let local_reply = replies.next().unwrap();
+    let shared_reply = replies.next().unwrap();
+    black.send(Command::Home);
+    until(black, white, |x, y| {
+        x.nearby.is_none() && matches!(y.nearby, Some(Status::Paused | Status::Reconnecting))
+    });
+    white.send(Command::Pause);
+    white.send(Command::Branch);
+    let (_, local) = until(black, white, |_, s| {
+        s.nearby.is_none() && s.table.as_ref().is_some_and(|t| t.playable)
+    });
+    let fork = local.table.unwrap();
+    assert_eq!(fork.level, Some(Level::Medium));
+    assert_eq!(fork.board, saved.board);
+    assert_ne!(fork.stamp.id, saved.stamp.id);
+    white.send(Command::Place(fork.stamp, local_reply));
+    let (_, local) = until(black, white, |_, s| {
+        s.table
+            .as_ref()
+            .is_some_and(|t| t.stamp.seq == 3 && t.playable)
+    });
+    let played = local.table.unwrap().stamp;
+    let store = Store::new(white_dir);
+    assert_eq!(store.load(saved.stamp.id).unwrap().stamp(), saved.stamp);
+    black.send(Command::Resume(saved.stamp.id));
+    white.send(Command::Resume(saved.stamp.id));
+    let (x, y) = agreed(black, white);
+    assert_eq!(x.table.unwrap().stamp, saved.stamp);
+    assert_eq!(y.table.unwrap().board, saved.board);
+    white.send(Command::Place(saved.stamp, shared_reply));
+    let (x, y) = until(black, white, |x, y| {
+        [x, y]
+            .iter()
+            .all(|s| ready(s) && s.table.as_ref().unwrap().stamp.seq == 2)
+    });
+    assert_eq!(x.table.unwrap().stamp, y.table.unwrap().stamp);
+    let local = store.load(played.id).unwrap();
+    assert_eq!(local.stamp(), played);
+    assert_eq!(local.branch_source(), Some(saved.stamp.id));
+    println!(
+        "{:?} shared game resumed independently of its AI copy",
+        start.elapsed()
+    );
 }

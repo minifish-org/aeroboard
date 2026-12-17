@@ -3,7 +3,7 @@
 use aeroboard::{
     framing::{self, Decoder},
     game::{Match, Setup, Step},
-    pairing::Secret,
+    pairing::{Peer, Secret},
     protocol::{Message, Packet, Phase, Session, VERSION},
     rules::{Action, Side, squares},
     store::Store,
@@ -76,10 +76,12 @@ fn drain(a: &mut Player, b: &mut Player, messages: Vec<Message>) -> Result<()> {
 }
 
 fn offered() -> Result<(Player, Player, Message)> {
-    let a = Secret::generate()?;
-    let b = Secret::generate()?;
+    offer_from(&Secret::generate()?, &Secret::generate()?)
+}
+
+fn offer_from(a: &Secret, b: &Secret) -> Result<(Player, Player, Message)> {
     let (left, offer) = Session::open(a.clone(), b.pin()?, true, None)?;
-    let (right, none) = Session::open(b, a.pin()?, false, None)?;
+    let (right, none) = Session::open(b.clone(), a.pin()?, false, None)?;
     assert!(none.is_none());
     Ok((Player::new(left)?, Player::new(right)?, offer.unwrap()))
 }
@@ -87,16 +89,53 @@ fn offered() -> Result<(Player, Player, Message)> {
 fn connected() -> Result<(Player, Player)> {
     let (mut a, mut b, offer) = offered()?;
     b.receive(offer)?;
+    accept(&mut a, &mut b)?;
+    Ok((a, b))
+}
+
+fn accept(a: &mut Player, b: &mut Player) -> Result<()> {
     let left = a.confirm()?;
-    drain(&mut a, &mut b, left)?;
+    drain(a, b, left)?;
     assert!(a.game.is_none() && b.game.is_none());
     assert!(a.store.list()?.entries.is_empty() && b.store.list()?.entries.is_empty());
     let right = b.confirm()?;
-    drain(&mut b, &mut a, right)?;
+    drain(b, a, right)?;
     assert_eq!(a.session.phase(), Phase::Playing);
     assert_eq!(b.session.phase(), Phase::Playing);
     assert_eq!(a.current().history()?, b.current().history()?);
-    Ok((a, b))
+    Ok(())
+}
+
+#[test]
+fn crossed_invites_converge_before_either_player_saves() -> Result<()> {
+    let (a, b) = (Secret::generate()?, Secret::generate()?);
+    let alice = Peer::new(a.pin()?, false)?;
+    let bob = Peer::new(b.pin()?, false)?;
+    let (out_a, mut in_b, from_a) = offer_from(&a, &b)?;
+    let (out_b, mut in_a, from_b) = offer_from(&b, &a)?;
+    // Both invites are in flight before either selection is settled.
+    in_a.receive(from_b)?;
+    in_b.receive(from_a)?;
+    for tentative in [&out_a, &in_a, &out_b, &in_b] {
+        assert!(tentative.store.list()?.entries.is_empty());
+    }
+    let mut left = if alice.prefers_outgoing(bob) {
+        out_a
+    } else {
+        in_a
+    };
+    let mut right = if bob.prefers_outgoing(alice) {
+        out_b
+    } else {
+        in_b
+    };
+    accept(&mut left, &mut right)?;
+    assert_ne!(left.current().us(), right.current().us());
+    assert_eq!(left.current().us() == Side::Black, alice < bob);
+    for selected in [&left, &right] {
+        assert_eq!(selected.store.list()?.entries.len(), 1);
+    }
+    Ok(())
 }
 
 fn reconnect(a: &mut Player, b: &mut Player) -> Result<()> {
