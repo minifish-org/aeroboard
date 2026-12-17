@@ -48,6 +48,8 @@
                 ALWAYS_SEARCH_USER_PATHS = NO;
                 ONLY_ACTIVE_ARCH = YES;
                 SDKROOT = iphoneos;
+                SUPPORTED_PLATFORMS = "iphonesimulator macosx";
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
                 IPHONEOS_DEPLOYMENT_TARGET = 17.0;
                 SWIFT_VERSION = 5.0;
                 SWIFT_OPTIMIZATION_LEVEL = "-Onone";
