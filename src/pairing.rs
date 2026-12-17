@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use ring::{
     digest,
     rand::{SecureRandom, SystemRandom},
-    signature::Ed25519KeyPair,
+    signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey},
 };
 use rustls::{
     ClientConfig, ClientConnection, Connection, DigitallySignedStruct, DistinguishedName, Error,
@@ -36,7 +36,27 @@ fn provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 
+/// The Ed25519 public key authenticated by the TLS CertificateVerify.
 pub type Pin = [u8; 32];
+
+// RFC 8410 Ed25519 SubjectPublicKeyInfo. The whole DER value is checked
+// independently by rustls when it verifies the handshake signature.
+fn public_key(spki: &[u8]) -> Result<Pin, Error> {
+    let prefix = [
+        0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+    ];
+    spki.strip_prefix(&prefix)
+        .and_then(|raw| raw.try_into().ok())
+        .ok_or_else(|| Error::General("Expected an Ed25519 public key".into()))
+}
+
+pub fn verify(pin: Pin, digest: &[u8; 32], signature: &str) -> Result<()> {
+    let mut bytes = [0; 64];
+    hex::decode_to_slice(signature, &mut bytes)?;
+    UnparsedPublicKey::new(&ED25519, pin)
+        .verify(digest, &bytes)
+        .map_err(|_| anyhow::anyhow!("Invalid action signature"))
+}
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     digest::digest(&digest::SHA256, bytes)
@@ -74,8 +94,16 @@ impl Secret {
         )))
     }
 
+    fn pair(&self) -> Result<Ed25519KeyPair> {
+        Ed25519KeyPair::from_pkcs8(&self.0).map_err(|_| anyhow::anyhow!("Invalid pairing key"))
+    }
+
     pub fn pin(&self) -> Result<Pin> {
-        Ok(sha256(&self.certified()?.cert[0]))
+        Ok(self.pair()?.public_key().as_ref().try_into()?)
+    }
+
+    pub fn sign(&self, digest: &[u8; 32]) -> Result<String> {
+        Ok(hex::encode(self.pair()?.sign(digest).as_ref()))
     }
 }
 
@@ -153,7 +181,7 @@ struct Trust {
 
 impl Trust {
     fn check(&self, key: &CertificateDer<'_>, chain: &[CertificateDer<'_>]) -> Result<(), Error> {
-        let pin = sha256(key);
+        let pin = public_key(key)?;
         if !chain.is_empty()
             || self.opponent.is_some_and(|known| known != pin)
             || !self.allowed.iter().any(|peer| peer.matches(pin))
@@ -262,7 +290,7 @@ pub fn authenticated(connection: &Connection) -> Result<(Pin, String)> {
     let binding =
         connection.export_keying_material([0u8; 32], b"EXPORTER-Channel-Binding", Some(&[]))?;
     Ok((
-        sha256(key),
+        public_key(key)?,
         format!(
             "{} {}",
             hex::encode_upper(&binding[..3]),
