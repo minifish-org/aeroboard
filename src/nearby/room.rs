@@ -224,7 +224,6 @@ impl Room {
                         // Never let another peer displace a selection.
                         if peer != chosen
                             || outgoing
-                            || self.radio.me().prefers_outgoing(peer)
                             || self.session.as_ref().is_some_and(|s| {
                                 !matches!(
                                     s.phase(),
@@ -236,6 +235,13 @@ impl Room {
                             })
                         {
                             self.radio.close(link);
+                            continue;
+                        }
+                        if self.radio.me().prefers_outgoing(peer) {
+                            // Ignore the losing stream. Closing it here can
+                            // reach the other player before our winning TLS
+                            // handshake does. They close it when switching
+                            // below, or exclusive() does so after pairing.
                             continue;
                         }
                         self.radio.close(old);

@@ -305,6 +305,20 @@ fn game_with_interruptions_reaches_identical_history_passes_and_scores() -> Resu
         }
         let packet = Message::Action(step);
         let ack = rx.receive(packet.clone())?.unwrap();
+        if rx.current().board().finished() {
+            // The first receipt may still be in flight while the receiver
+            // offers a rematch. Retransmission must not cancel that offer.
+            let request = rx.session.rematch(&rx.store, &mut rx.game)?;
+            let repeated = rx.receive(packet)?.unwrap();
+            assert_eq!(repeated, ack);
+            assert_eq!(rx.session.phase(), Phase::Offering);
+            tx.receive(ack)?;
+            tx.receive(request)?;
+            assert!(tx.receive(repeated)?.is_none());
+            assert_eq!(tx.session.phase(), Phase::Offered);
+            rx.receive(tx.session.decline_rematch()?)?;
+            continue;
+        }
         assert_eq!(rx.receive(packet)?, Some(ack.clone()));
         if moves == 27 {
             reconnect(&mut a, &mut b)?;

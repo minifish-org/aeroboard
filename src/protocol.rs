@@ -216,11 +216,14 @@ impl Session {
                 self.phase = Phase::Playing;
                 None
             }
-            (Phase::Playing, Action(step)) => {
+            // A final move or its receipt can be repeated while a rematch
+            // is being negotiated. The finished game remains the current
+            // one until acceptance, so its normal duplicate checks apply.
+            (Phase::Playing | Phase::Offering | Phase::Offered, Action(step)) => {
                 let game = current.as_mut().context("Missing match")?;
                 Some(Ack(store.update(game, |m| m.receive(&step))?))
             }
-            (Phase::Playing, Ack(stamp)) => {
+            (Phase::Playing | Phase::Offering | Phase::Offered, Ack(stamp)) => {
                 let game = current.as_mut().context("Missing match")?;
                 store.update(game, |m| m.acknowledge(stamp))?;
                 None

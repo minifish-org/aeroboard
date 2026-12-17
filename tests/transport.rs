@@ -1,6 +1,9 @@
 use aeroboard::{
     framing::{Decoder, MAX_FRAME, encode},
+    game::{History, MAX_PLIES, Ply, Setup, Stamp},
     pairing::{self, Peer, Secret},
+    protocol::{Message, Packet},
+    rules::{Action, Board},
 };
 use anyhow::{Result, ensure};
 use rustls::Connection;
@@ -118,5 +121,42 @@ fn frames_accept_every_split_and_coalescing_and_reject_bad_data() -> Result<()> 
             .is_err()
     );
     assert!(encode(&"x".repeat(MAX_FRAME)).is_err());
+    Ok(())
+}
+
+#[test]
+fn longest_recovery_log_fits_a_single_bounded_frame() -> Result<()> {
+    // Encoding bound only. All numbers use their largest legal decimal width.
+    // Include a full signature and a two-digit placement even for pass slots.
+    let setup = Setup {
+        id: [255; 16],
+        rules: aeroboard::game::RULES,
+        initial: Board::INITIAL,
+        players: Some([[254; 32], [255; 32]]),
+    };
+    let head = Stamp {
+        id: setup.id,
+        seq: MAX_PLIES as u16,
+        digest: [255; 32],
+    };
+    let ply = Ply {
+        action: Action::Place(63),
+        signature: Some("ff".repeat(64)),
+    };
+    let packet = Packet::from(Message::History(History {
+        setup,
+        log: vec![ply; MAX_PLIES],
+        head,
+        confirmed: head,
+    }));
+    let bytes = encode(&packet)?;
+    assert!(bytes.len() <= MAX_FRAME + 4);
+    let mut decoder = Decoder::default();
+    let mut frames = Vec::new();
+    for chunk in bytes.chunks(4096) {
+        frames.extend(decoder.push::<Packet>(chunk)?);
+    }
+    assert_eq!(frames, [packet]);
+    assert!(!decoder.partial());
     Ok(())
 }
