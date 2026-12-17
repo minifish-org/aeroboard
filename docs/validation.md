@@ -58,7 +58,9 @@ PROFILE=release scripts/apple.sh mac
 PROFILE=release scripts/apple.sh device
 ```
 
-The debug bundles have arm64 executables targeting macOS 14.0, iOS Simulator 17.0 and iOS 17.0. Checks used `xcrun vtool -show-build`, `xcrun lipo -archs`, `otool -L` and the bundled Info.plist files. They link Network and AppKit or UIKit. No direct WebKit or JavaScriptCore dependency was present. The exact Bonjour declaration was `_aeroboard._tcp`. The Mac and simulator builds passed `codesign --verify --strict` with ad hoc signatures. The device builds have no provisioning profile.
+The debug and release bundles have arm64 executables targeting macOS 14.0 and iOS 17.0. The simulator debug executable targets iOS Simulator 17.0. Checks used `xcrun vtool -show-build`, `xcrun lipo -archs`, `otool -L` and the bundled Info.plist files. They link Network and AppKit or UIKit. No direct WebKit or JavaScriptCore dependency was present. The exact Bonjour declaration was `_aeroboard._tcp`. The Mac and simulator builds passed `codesign --verify --strict` with ad hoc signatures. The device builds have no provisioning profile.
+
+Summing regular file sizes in each optimized app gave 13,636,880 bytes (13.01 MiB) for iPhone and 15,454,332 bytes (14.74 MiB) for Mac. These are complete uncompressed bundle sizes before iPhone signing. They do not measure runtime memory. The solo opponent uses CPU search with fixed budgets and ships no model files.
 
 ### Process-scoped offline run
 
