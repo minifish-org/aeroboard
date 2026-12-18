@@ -44,13 +44,24 @@ struct SigningKey: Codable, Equatable, Sendable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.pin == rhs.pin }
 
     func sign(_ bytes: Bytes) throws -> String {
-        try Bytes(privateKey.signature(for: Data(bytes))).hex
+        try Bytes(rawSignature(for: bytes)).hex
+    }
+
+    func rawSignature(for bytes: Bytes) throws -> Data {
+        try privateKey.signature(for: Data(bytes))
     }
 
     static func verify(_ signature: String?, for bytes: Bytes, pin: Bytes) throws {
-        guard let signature, signature.utf8.count == 128, let raw = Bytes(hex: signature),
+        guard let signature, signature.utf8.count == 128, let raw = Bytes(hex: signature) else {
+            throw GameError.identity
+        }
+        try verifyRaw(Data(raw), for: bytes, pin: pin)
+    }
+
+    static func verifyRaw(_ signature: Data, for bytes: Bytes, pin: Bytes) throws {
+        guard signature.count == 64,
             let key = try? Curve25519.Signing.PublicKey(rawRepresentation: Data(pin)),
-            key.isValidSignature(Data(raw), for: Data(bytes))
+            key.isValidSignature(signature, for: Data(bytes))
         else { throw GameError.identity }
     }
 

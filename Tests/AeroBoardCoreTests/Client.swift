@@ -56,9 +56,10 @@ final class Client {
             if let screen = inbox.current, predicate(screen) { return screen }
             guard inbox.condition.wait(until: deadline) else {
                 let last = inbox.current
+                let progress = last?.table?.sequence ?? last?.fleet?.position.seq ?? -1
                 let description =
                     "\(reason), last state \(last?.nearby?.state.rawValue ?? "offline") "
-                    + "at move \(last?.table?.sequence ?? -1), \(last?.note ?? "")"
+                    + "at move \(progress), \(last?.note ?? "")"
                 XCTFail(description, file: file, line: line)
                 throw GameError.timeout
             }
@@ -82,9 +83,18 @@ final class Client {
         return try XCTUnwrap(screen.nearby?.peers?.first { $0.label == name }?.token)
     }
 
-    func invite(_ other: Client, simultaneous: Bool = false) throws {
-        send(.nearby)
-        other.send(.nearby)
+    func duel(_ reason: String, timeout: TimeInterval = 15, _ predicate: (FleetTable) -> Bool) throws -> FleetTable {
+        try XCTUnwrap(
+            wait(reason, timeout: timeout) { screen in
+                guard let table = screen.fleet else { return false }
+                return predicate(table)
+            }.fleet)
+    }
+
+    func invite(_ other: Client, simultaneous: Bool = false, game: GameKind = .reversi) throws {
+        let command: Command = game == .fleet ? .fleetDuel : .nearby
+        send(command)
+        other.send(command)
         let me = try XCTUnwrap(lobby(.browsing).name)
         let them = try XCTUnwrap(other.lobby(.browsing).name)
         let one = try find(them)

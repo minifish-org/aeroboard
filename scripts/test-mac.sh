@@ -4,6 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 AEROBOARD_TESTING=1 PROFILE=debug scripts/apple.sh mac
 app="$PWD/.build/apple/ui/mac/debug/AeroBoard.app"
+options=(-jobs 2 -project AeroBoard.xcodeproj -scheme UITests -sdk macosx
+    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO
+    -collect-test-diagnostics never -derivedDataPath .build/apple/MacUITests)
+if [[ "${1:-}" == fleet ]]; then
+    xcodebuild build-for-testing -quiet "${options[@]}"
+    AEROBOARD_DESKTOP_TEST=1 swift test -j 2 --filter PeerUITests/testFleetDesktopAgainstPeer
+    exit
+fi
 if [[ "${1:-}" == offline ]]; then
     shift
     # Launch the process under the policy before attaching XCTest. Its own
@@ -21,6 +29,4 @@ if [[ "${1:-}" == offline ]]; then
     export TEST_RUNNER_AEROBOARD_OFFLINE_PID="$pid"
     echo "Started network-denied AeroBoard process $pid"
 fi
-xcodebuild test -jobs 2 -project AeroBoard.xcodeproj -scheme UITests -sdk macosx \
-    -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -collect-test-diagnostics never \
-    -derivedDataPath .build/apple/MacUITests -only-testing:UITests/UITests/testDesktop "$@"
+xcodebuild test "${options[@]}" -only-testing:UITests/UITests/testDesktop "$@"

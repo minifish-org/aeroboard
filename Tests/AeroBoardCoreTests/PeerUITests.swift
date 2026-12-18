@@ -5,9 +5,13 @@
         @testable import AeroBoardCore
     #endif
 
-    /// The simulator UI and a second Swift engine play over the real transport. The test
+    /// The iOS or Mac UI and a second Swift engine play over the real transport. The test
     /// runners exchange only human-visible information and synchronization markers.
-    final class SimulatorPeerTests: XCTestCase {
+    final class PeerUITests: XCTestCase {
+        private let desktopProfiles = URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: ".build/apple/MacUITests/profiles")
+
         private func container(_ simulator: String, _ bundle: String) throws -> URL? {
             let process = Process()
             let output = Pipe()
@@ -22,24 +26,30 @@
             return URL(filePath: path.trimmingCharacters(in: .whitespacesAndNewlines))
         }
 
-        private func rendezvous(_ simulator: String, since: Date, runner: Process) throws -> URL {
-            var root: URL?
+        private func rendezvous(_ simulator: String?, since: Date, runner: Process) throws -> URL {
+            // The macOS XCTest runner has its own sandbox. Its rendezvous file
+            // belongs in its cache, separate from the debug app’s test saves.
+            var root: URL? =
+                simulator == nil
+                ? FileManager.default.homeDirectoryForCurrentUser.appending(
+                    path: "Library/Containers/org.minifish.aeroboard.uitests.xctrunner/Data/Library/Caches/AeroBoardUI")
+                : nil
             var nextLookup = Date.distantPast
             while runner.isRunning && Date().timeIntervalSince(since) < 180 {
                 // Reinstalling the runner may change the container. Avoid starting
                 // a separate simctl process on every poll while XCTest launches.
-                if Date() >= nextLookup {
-                    root = try container(simulator, "org.minifish.aeroboard.uitests.xctrunner")
+                if let simulator, Date() >= nextLookup {
+                    root = try container(simulator, "org.minifish.aeroboard.uitests.xctrunner")?.appending(path: "tmp")
                     nextLookup = Date().addingTimeInterval(5)
                 }
                 if let root {
-                    let marker = root.appending(path: "tmp/AeroBoard.ready")
+                    let marker = root.appending(path: "AeroBoard.ready")
                     if let date = try? marker.resourceValues(forKeys: [.contentModificationDateKey])
                         .contentModificationDate,
                         date >= since, let id = try? String(contentsOf: marker, encoding: .utf8),
                         UUID(uuidString: id) != nil
                     {
-                        return root.appending(path: "tmp/\(id)")
+                        return root.appending(path: id)
                     }
                 }
                 Thread.sleep(forTimeInterval: 0.5)
@@ -47,19 +57,27 @@
             throw GameError.timeout
         }
 
-        func testSimulatorAgainstMac() throws {
+        func testSimulatorAgainstMac() throws { try runGame(.reversi) }
+        func testFleetSimulatorAgainstMac() throws { try runGame(.fleet) }
+        func testFleetDesktopAgainstPeer() throws { try runGame(.fleet, desktop: true) }
+
+        private func runGame(_ game: GameKind, desktop: Bool = false) throws {
             let env = ProcessInfo.processInfo.environment
-            guard env["AEROBOARD_SIMULATOR_TEST"] == "1", let sim = env["SIM_ID"] else {
-                throw XCTSkip("Run scripts/test-ios.sh nearby with a dedicated simulator.")
+            let sim = desktop ? nil : env["SIM_ID"]
+            if desktop {
+                try XCTSkipUnless(env["AEROBOARD_DESKTOP_TEST"] == "1", "Run scripts/test-mac.sh fleet.")
+            } else if env["AEROBOARD_SIMULATOR_TEST"] != "1" || sim == nil {
+                throw XCTSkip("Run scripts/test-ios.sh nearby or fleet with a dedicated simulator.")
             }
             let runner = Process()
             runner.executableURL = URL(filePath: "/usr/bin/xcodebuild")
             runner.arguments = [
                 "test-without-building", "-quiet", "-jobs", "2", "-project", "AeroBoard.xcodeproj", "-scheme",
                 "UITests",
-                "-only-testing:UITests/UITests/testNearby", "-destination", "platform=iOS Simulator,id=" + sim,
+                "-only-testing:UITests/UITests/" + (game == .fleet ? "testFleetDuel" : "testNearby"), "-destination",
+                sim.map { "platform=iOS Simulator,id=" + $0 } ?? "platform=macOS",
                 "-parallel-testing-enabled", "NO", "-collect-test-diagnostics", "never",
-                "-derivedDataPath", ".build/apple/UITests",
+                "-derivedDataPath", desktop ? ".build/apple/MacUITests" : ".build/apple/UITests",
             ]
             let start = Date()
             try runner.run()
@@ -86,7 +104,7 @@
 
             let mac = try Client()
             defer { mac.close() }
-            mac.send(.nearby)
+            mac.send(game == .fleet ? .fleetDuel : .nearby)
             let first = try XCTUnwrap(mac.lobby(.browsing).name)
             try publish("mac", first)
             let phone = try read("invite-me")
@@ -102,6 +120,59 @@
             guard try read("phone-code") == code else { throw GameError.identity }
             mac.send(.confirm(code))
             _ = try mac.lobby(.connected)
+            if game == .fleet {
+                let first = try mac.duel("Fleet ready") { $0.playable }
+                let id = first.position.id
+                mac.send(.arrange(id, testHarbor))
+                mac.send(.lockFleet(id))
+                for (i, square) in [0, 2, 4, 7, 9, 11, 12, 14, 16, 19].enumerated() {
+                    let turn = try mac.duel("Fleet turn \(i)", timeout: i == 0 ? 60 : 35) {
+                        $0.canAim && $0.sea.shots.count == 2 * i + 1
+                    }
+                    guard turn.opponent == nil else { throw GameError.invalid }
+                    mac.send(.fire(turn.position, square))
+                    if i == 1 {
+                        let saved = try mac.duel("Fourth shot") { $0.sea.shots.count == 4 && !$0.pending }
+                        _ = try mac.lobby(.reconnecting, timeout: 35)
+                        try publish("away")
+                        _ = try mac.lobby(.connected, timeout: 45)
+                        let resumed = try mac.duel("Fleet recovered") { $0.playable }
+                        XCTAssertEqual(resumed.position, saved.position)
+                        try publish("restored")
+                    }
+                }
+                let final = try mac.duel("Final reveal", timeout: 30) { $0.finished }
+                XCTAssertEqual(final.sea.winner, .black)
+                XCTAssertEqual(final.sea.shots.count, 21)
+                XCTAssertEqual(final.sea.shots.first?.reading, .water)
+                XCTAssertEqual(final.sea.shots[2].reading, .ripple)
+                _ = try read("verified")
+                let root: URL
+                if let sim {
+                    root = try XCTUnwrap(container(sim, "org.minifish.aeroboard.testing")).appending(
+                        path: "Library/Caches")
+                } else {
+                    root = desktopProfiles
+                }
+                let uiStore = Store(directory: root.appending(path: "test-" + folder.lastPathComponent))
+                let one = try XCTUnwrap(mac.store.loadRecord(id).duel)
+                let two = try XCTUnwrap(uiStore.loadRecord(id).duel)
+                XCTAssertEqual(try one.history(), try two.history())
+                XCTAssertEqual(final.opponent, two.layout)
+                XCTAssertEqual(one.confirmed, one.stamp.seq)
+                try publish("fleet-final", final.digest)
+                print("Fleet Duel verified on both clients after \(final.sea.shots.count) shots.")
+                _ = try mac.lobby(.offered, timeout: 30)
+                mac.send(.rematch)
+                let rematch = try mac.duel("Swapped first player") { $0.position.id != id && $0.playable }
+                XCTAssertEqual(rematch.us, .black)
+                _ = try read("leave")
+                mac.send(.home)
+                runner.waitUntilExit()
+                XCTAssertEqual(runner.terminationStatus, 0)
+                return
+            }
+            let simID = try XCTUnwrap(sim)
             let board = try mac.table(1, playable: true)
             mac.send(.place(board.position, board.legal.trailingZeroBitCount))
             let saved = try mac.table(2).position
@@ -147,7 +218,7 @@
             let opening = try mac.table(0, playable: true)
             mac.send(.place(opening.position, opening.legal.trailingZeroBitCount))
             _ = try read("leave")
-            let root = try XCTUnwrap(container(sim, "org.minifish.aeroboard.testing"))
+            let root = try XCTUnwrap(container(simID, "org.minifish.aeroboard.testing"))
             let simulator = Store(directory: root.appending(path: "Library/Caches/test-" + folder.lastPathComponent))
             for id in [saved.id, opening.position.id] {
                 let one = try mac.store.load(id).history()

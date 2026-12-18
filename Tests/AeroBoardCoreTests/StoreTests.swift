@@ -22,8 +22,9 @@ final class StoreTests: XCTestCase {
             XCTAssertFalse(library.games.isEmpty)
             XCTAssertEqual(library.damaged, 0)
             for item in library.games {
-                let match = try store.load(XCTUnwrap(Bytes(hex: item.id)))
-                try match.validate()
+                let record = try store.loadRecord(XCTUnwrap(Bytes(hex: item.id)))
+                XCTAssertEqual(record.kind, item.kind)
+                XCTAssertEqual(record.summary.sequence, item.sequence)
             }
             print(
                 "Verified \(library.games.count) existing matches, \(library.games.filter { $0.level == nil }.count) signed."

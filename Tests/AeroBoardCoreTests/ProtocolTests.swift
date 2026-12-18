@@ -7,20 +7,24 @@ import XCTest
 
 private final class Endpoint {
     let store: Store
-    var match: Match?
+    var current: GameRecord?
+    var match: Match? {
+        get { current?.discs }
+        set { current = newValue.map(GameRecord.reversi) }
+    }
     var session: Session
     var frames = Frames()
 
-    init(_ key: SigningKey, _ other: SigningKey) throws {
+    init(_ key: SigningKey, _ other: SigningKey, kind: GameKind) throws {
         store = try temporaryStore()
-        session = Session(local: key, remote: other.pin)
+        session = Session(local: key, remote: other.pin, kind: kind)
     }
 
     deinit { try? FileManager.default.removeItem(at: store.directory) }
 
     func open(outgoing: Bool) throws -> Message? {
-        session = Session(local: session.local, remote: session.remote)
-        return try session.start(outgoing: outgoing, saved: match)
+        session = Session(local: session.local, remote: session.remote, kind: session.kind)
+        return try session.start(outgoing: outgoing, saved: current)
     }
 
     func receive(_ message: Message) throws -> Message? {
@@ -30,10 +34,10 @@ private final class Endpoint {
             decoded += try frames.push(bytes[part..<min(part + 13, bytes.count)])
         }
         guard decoded == [message] else { throw GameError.invalid }
-        return try session.receive(decoded[0], store, &match)
+        return try session.receive(decoded[0], store, &current)
     }
 
-    func confirm() throws -> [Message] { try session.confirm(store, &match) }
+    func confirm() throws -> [Message] { try session.confirm(store, &current) }
 
     func play(_ action: Action) throws -> Message {
         var copy = try XCTUnwrap(match)
@@ -42,27 +46,44 @@ private final class Endpoint {
         return .action(step)
     }
 
-    func reload() throws {
-        match = try store.load(XCTUnwrap(match?.setup.id))
+    func deploy() throws {
+        var duel = try XCTUnwrap(current?.duel)
+        try store.update(&duel) {
+            try $0.arrange(testHarbor)
+            try $0.lock()
+        }
+        current = .fleet(duel)
     }
 
-    func rematch() throws -> Message { try session.rematch(store, &match) }
+    func order(_ square: Int? = nil) throws -> Message {
+        var duel = try XCTUnwrap(current?.duel)
+        let action = try XCTUnwrap(square.map(FleetAction.fire) ?? duel.automatic)
+        let step = try store.update(&duel) { try $0.play(action) }
+        current = .fleet(duel)
+        return .fleetStep(step)
+    }
+
+    func reload() throws {
+        current = try store.loadRecord(XCTUnwrap(current?.stamp.id))
+    }
+
+    func rematch() throws -> Message { try session.rematch(store, &current) }
 }
 
 final class ProtocolTests: XCTestCase {
-    private func pair(accepted: Bool = true) throws -> (Endpoint, Endpoint) {
+    private func pair(accepted: Bool = true, kind: GameKind = .reversi) throws -> (Endpoint, Endpoint) {
         let black = SigningKey()
         let white = SigningKey()
-        let a = try Endpoint(black, white)
-        let b = try Endpoint(white, black)
+        let a = try Endpoint(black, white, kind: kind)
+        let b = try Endpoint(white, black, kind: kind)
         XCTAssertNil(try b.open(outgoing: false))
         XCTAssertNil(try b.receive(XCTUnwrap(a.open(outgoing: true))))
         guard accepted else { return (a, b) }
         let first = try a.confirm()
         XCTAssertEqual(first.count, 1)
         XCTAssertNil(try b.receive(first[0]))
-        XCTAssertNil(a.match)
-        XCTAssertNil(b.match)
+        XCTAssertNil(a.current)
+        XCTAssertNil(b.current)
         let both = try b.confirm()
         XCTAssertEqual(both.count, 2)
         let ready = try XCTUnwrap(a.receive(both[0]))
@@ -83,6 +104,54 @@ final class ProtocolTests: XCTestCase {
         XCTAssertNil(try b.receive(one))
         XCTAssertNil(try a.receive(two))
         XCTAssertEqual(try a.match?.history(), try b.match?.history())
+        XCTAssertEqual(try a.current?.duel?.history(), try b.current?.duel?.history())
+    }
+
+    func testFleetFramesRecoverEveryPhaseAndCrossedRematch() throws {
+        let (a, b) = try pair(kind: .fleet)
+        func deliver(_ sender: Endpoint, _ receiver: Endpoint, _ square: Int? = nil) throws {
+            let message = try sender.order(square)
+            let ack = try XCTUnwrap(receiver.receive(message))
+            XCTAssertNil(try sender.receive(ack))
+        }
+        try b.deploy()
+        try reconnect(a, b)
+        XCTAssertEqual(a.current?.duel?.locked, false)
+        XCTAssertEqual(b.current?.duel?.locked, true)
+        try a.deploy()
+        try deliver(a, b)
+        let seal = try b.order()
+        try reconnect(a, b)
+        XCTAssertEqual(try a.receive(seal), .ack(try XCTUnwrap(b.current?.stamp)))
+        for (i, square) in testHarbor.ships.flatMap(\.cells).enumerated() {
+            try deliver(a, b, square)
+            if i == 1 { try reconnect(a, b) }  // A target is pending.
+            try deliver(b, a)
+            if i == 8 { break }
+            try deliver(b, a, 15 + i)
+            try deliver(a, b)
+        }
+        XCTAssertEqual(a.current?.duel?.sea.winner, .black)
+        let opening = try b.order()
+        _ = try a.receive(opening)  // Drop the first disclosure receipt.
+        try reconnect(a, b)
+        XCTAssertFalse(try XCTUnwrap(a.current).finished)
+        _ = try a.order()  // Drop the final disclosure before delivery.
+        try reconnect(a, b)
+        let result = try XCTUnwrap(a.current?.duel)
+        XCTAssertTrue(result.sea.finished)
+        XCTAssertEqual(result.confirmed, result.log.count)
+        let x = try a.rematch()
+        let y = try b.rematch()
+        XCTAssertNil(try a.receive(y))
+        let ready = try XCTUnwrap(b.receive(x))
+        XCTAssertNil(try b.receive(XCTUnwrap(a.receive(ready))))
+        XCTAssertEqual(a.current?.us, .white)
+        XCTAssertEqual(b.current?.us, .black)
+        XCTAssertNotEqual(a.current?.stamp.id, result.setup.id)
+        XCTAssertEqual(a.current?.stamp, b.current?.stamp)
+        XCTAssertThrowsError(try a.receive(opening))
+        XCTAssertEqual(try a.store.loadRecord(result.setup.id).duel, result)
     }
 
     func testConsentAndWrongIdentities() throws {
@@ -95,18 +164,18 @@ final class ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try b.receive(.ready(Stamp(id: .randomID(), seq: 0, digest: []))))
         let (x, _) = try pair()
         var imposter = Session(local: x.session.local, remote: SigningKey().pin)
-        XCTAssertThrowsError(try imposter.start(outgoing: false, saved: x.match))
+        XCTAssertThrowsError(try imposter.start(outgoing: false, saved: x.current))
         var fresh = Session(local: a.session.local, remote: a.session.remote)
-        var match: Match?
+        var current: GameRecord?
         let right = [a.session.remote, a.session.local.pin]
         for setup in [
             Setup(rules: 2, players: right), Setup(players: Array(right.reversed())),
             Setup(players: [right[0], right[0]]), Setup(players: []), Setup(players: nil),
             Setup(id: [1], players: right),
         ] {
-            XCTAssertThrowsError(try fresh.receive(.invite(setup), a.store, &match))
+            XCTAssertThrowsError(try fresh.receive(.invite(setup), a.store, &current))
         }
-        XCTAssertNil(match)
+        XCTAssertNil(current)
     }
 
     func testInvalidStepCannotCommitOrGetReceipt() throws {

@@ -1,5 +1,37 @@
 # AeroBoard validation
 
+## Fleet Duel 0.3.0 (3)
+
+18 December 2026, Singapore time. Same M4 MacBook Air, Xcode 27.2, Swift 6.4.2 and iOS 27.2 simulator as the Swift build below. Test clients use temporary identities and their own libraries. The simulator and Mac share host networking.
+
+### Installed development builds
+
+Both Release builds of `org.minifish.aeroboard` passed strict code-signature checks with the existing development team. The sum of file sizes inside the signed app bundles was 4,504,575 bytes for iPhone (arm64) and 7,759,246 bytes for Mac (arm64 and x86_64).
+
+- At 17:01 the iPhone 16 Pro on iOS 27.2.1 accepted the in-place upgrade from 0.2.0 (2). CoreDevice listed 0.3.0 (3) afterwards. The existing E82D game still matched the Mac’s full match ID. Its filename, size and modification time were unchanged. The phone’s private save stayed on the device. A launch request while locked returned CoreDevice error 10002. Open AeroBoard after unlocking to check the new UI.
+- At 17:02 the signed Mac app was installed at `~/Applications/AeroBoard.app`. The three existing saves were byte-for-byte unchanged. On launch, Resume listed E82D at move 42, Black 30 and White 12, plus both completed AI games. The Fleet Duel home screen offered Nearby, Resume and rules without an AI option.
+
+These are installation and save checks. The physical devices have not yet completed a Fleet Duel under controlled radio settings.
+
+### Two-player tests
+
+- Two Swift clients using the app’s Bonjour and TLS path invited at the same time. The second player locked first. The first client suspended during setup, resumed, fired, then closed after two shots. A new client loaded the private save and rejoined. Both sides verified the 19-shot result, compared signed histories, swapped starting roles on rematch and preserved the previous game. Leaving did not create an AI copy.
+- On the iPhone SE (3rd generation) simulator, the Fleet Duel UI declined an incoming invitation, invited again and compared the 12 characters with a Mac engine client. The screen exposed 36 target squares and no unplayed opponent ships. The test fired a miss and a ripple, terminated the app at four total shots and reopened the saved game. It checked a sunk ship and both charts. The two private saves had identical signed public histories after 21 shots, with a matching final digest. The rematch changed who fired first. The other player left and the UI offered reconnection with no AI. Both the new game and archived victory remained available.
+- The Mac UI passed the same 21-shot scenario in a compact 376 × 597 point window against a second Mac engine client. The test dragged a ship, shuffled and rotated with S and R, aimed with the arrow keys and Return, fired with Space, and checked that inspecting an old shot disarmed Fire. Both platforms exercised recovery from disk and opened the finished game offline.
+- The Reversi simulator suite rejoined the same two-action position after a background interruption and two cold launches. The measured times from reactivation or tapping the save to a connected Mac client were 3.16, 1.70 and 1.97 s respectively. The two cold launches before tapping the save took an additional 21.72 and 23.71 s on a heavily loaded host. The game finished after 62 actions with Black 19 and White 45. Histories matched. The rematch and separate Medium copy remained independent. These are simulator automation measurements.
+
+### Regression checks
+
+- Strict Swift formatting, the Swift build with warnings as errors and the three debug app builds (Mac, simulator and device) passed. SwiftPM and the macOS Xcode core test target each ran 33 of 41 tests by default with zero failures. With `AEROBOARD_NETWORK_TESTS=1` and `AEROBOARD_VERIFY_LIBRARY` set to the original Mac library, SwiftPM ran 38 with zero failures and read all three existing games, including one signed game. The three UI peer tests skipped by SwiftPM ran separately via the [UI scripts](../README.md#verification).
+- Fragmented 13-byte reads, lost messages and acknowledgments, conflicting histories, forged results, final disclosures and simultaneous rematch requests were exercised. A 71-shot game produced 146 signed entries. The largest measured history frame was 25,508 bytes against a 32,768-byte limit.
+- Reversi controls, termination, resume and rematch passed on the iPhone SE simulator. The offline UI tests reused the Fleet test build with `xcodebuild test-without-building`. The game ended at Black 7, White 57. On Mac, `scripts/test-mac.sh offline` denied network access to the app and exercised pointer input, keyboard input, resize, resume, a complete game (Black 10, White 54) and rematch.
+
+### Test environment
+
+An initial simultaneous simulator startup placed the host under memory pressure. The test simulator was stopped before its runner started. A subsequent run on the dedicated simulator completed. A separate macOS WidgetRenderer crash dialog intercepted a desktop test click before the game opened. The Mac UI driver needed a writable rendezvous directory inside its runner container, the window frame for pointer positioning and support for accessibility values as well as labels. The final desktop run passed with those changes.
+
+The [physical test checklist](#physical-checks-still-required) covers two iPhones and an iPhone with a Mac. No simulator or same-host test can establish router-free play.
+
 ## Swift build 0.2.0 (2)
 
 18 December 2026, Singapore time. The host was an Apple M4 MacBook Air (Mac16,12, 16 GB), macOS 27.2.1 (26B131), Xcode 27.2 (27B52), Swift 6.4.2 in Swift 6 mode and iOS SDK 27.2. The iPhone SE (3rd generation) simulator ran iOS 27.2 (24B8117). Simulator networking uses the host. These checks cannot establish router-free discovery or airplane-mode operation.
@@ -70,8 +102,9 @@ Use the [installation procedure](../README.md#install-on-a-physical-iphone) to p
 
 1. **Cold offline play.** Before the first launch disable cellular, Wi-Fi and Bluetooth. Verify the title art, Play AI without a Local Network prompt, easy and hard restarts and a full Medium match. Terminate during a turn, resume, verify score, legal targets, pass and final status. Check touch, safe areas, VoiceOver and Reduce Motion. Repeat controls on Mac with pointer, arrows, Return and Escape.
 2. **Two physical iPhones.** Enable airplane mode where permitted, then manually enable Wi-Fi in Settings. Keep both phones unassociated, with no hotspot, wired networking or internet. Record Bluetooth on each. Grant Local Network when prompted. Check fresh discovery, matching names, decline, re-invite and in-person comparison of all 12 characters. Never confirm a mismatch. Play a full game and verify both colors, final scores, move number and digest.
-3. **Interruption.** Leave both boards idle in the foreground for two minutes and play another move. Separately lock one phone, terminate the app and temporarily disable Wi-Fi. Check paused input and automatic recovery. If needed open Resume, select the same match and choose Reconnect. Check matching signed history and the absence of duplicate moves. Confirm that an unrelated third identity cannot resume. Rematch, leave and create a separate AI copy.
+3. **Interruption.** Leave both boards idle in the foreground for two minutes and play another move. Separately lock one phone, terminate the app and temporarily disable Wi-Fi. Check paused input and automatic recovery. If needed open Resume, select the same match and choose Reconnect. Check matching signed history and the absence of duplicate moves. Confirm that an unrelated third identity cannot resume. Rematch and leave. For Reversi, also create a separate AI copy.
 4. **iPhone and Mac.** Repeat the full Nearby run without a shared LAN. Leave the Mac’s Wi-Fi enabled but unassociated and disconnect Ethernet, USB networking and internet sharing. Check an upgraded shared save on both devices as well as a new invitation. Do not use a wired debugging path as evidence of wireless discovery.
 5. **Recovery UI.** Test Local Network denial and later authorization, Wi-Fi off, a disappearing player and two simultaneous invites. Record both device models, OS and app builds, permissions, exact radio and network state, discovery and confirmation times, interruptions, recovery times and scores. Follow applicable airline and crew rules.
+6. **Fleet Duel on both pairs.** First choose different games and check that the other player is absent. Then open Fleet Duel → Nearby on both devices. Accept only matching codes. Move and rotate each ship, shuffle and let the second player tap Ready first. Interrupt before the first player locks. Reopen the same four-character game and check both deployments, including which one is editable. Check private charts in the app switcher, VoiceOver labels and the response to hits and sinking a ship. Interrupt again just after Fire. Verify the target resolves exactly once and the turn passes. Finish and compare the game ID, shot count, digest, mirrored hit totals, winner and both revealed layouts with their owners. Rematch to check the other player fires first. Leave during deployment and check that only reconnect or returning home is offered. No computer should enter a Fleet Duel.
 
 No current physical result establishes airplane-mode compatibility.

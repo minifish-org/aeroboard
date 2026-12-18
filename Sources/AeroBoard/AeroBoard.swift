@@ -45,7 +45,20 @@ private struct Root: View {
         case .saves: LibraryPage()
         case .copy: CopyPage()
         case .main:
-            if let table = game.screen.table {
+            if let table = game.screen.fleet, let nearby = game.screen.nearby {
+                FleetView(table: table, lobby: nearby, note: game.screen.note)
+                    .id(table.position.id)
+                    #if os(iOS)
+                        .privacySensitive()
+                        .overlay {
+                            if phase != .active {
+                                Color.paper.ignoresSafeArea().overlay {
+                                    Label("Fleet Duel", systemImage: "lock.fill").font(.display(27))
+                                }
+                            }
+                        }
+                    #endif
+            } else if let table = game.screen.table {
                 MatchView(table: table, nearby: game.screen.nearby, note: game.screen.note)
             } else if let nearby = game.screen.nearby {
                 NearbyPage(lobby: nearby, note: game.screen.note)
@@ -158,7 +171,10 @@ struct Header: View {
             Spacer()
             if help { HelpButton() }
         }
-        .overlay { Text(title).font(.display(24)).accessibilityAddTraits(.isHeader) }
+        .overlay {
+            Text(title).font(.display(24)).lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 43)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 }
 

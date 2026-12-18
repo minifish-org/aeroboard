@@ -48,11 +48,27 @@ struct SavedGame: Identifiable, Sendable {
     let us: Side
     let level: Level?
     let branch, finished: Bool
-    let black, white, sequence: Int
+    let firstScore, secondScore, sequence: Int
+
+    var kind: GameKind = .reversi
 
     var title: String {
+        if kind == .fleet { return kind.rawValue }
         let opponent = level.map { $0.name + " AI" } ?? "Nearby"
-        return branch ? "Local copy · " + opponent : opponent
+        return branch ? "Local copy · " + opponent : "Reversi · " + opponent
+    }
+
+    var detail: String {
+        if kind == .fleet {
+            if finished { return (firstScore == 9 ? "Victory" : "Defeat") + " · \(sequence) shots" }
+            return sequence == 0 ? "Preparing fleets" : "\(sequence) shots · Your hits first"
+        }
+        return (finished ? "Final" : "Move \(sequence)") + " · You are " + us.name
+    }
+
+    var scoreLabel: String {
+        kind == .fleet
+            ? "Your hits \(firstScore), their hits \(secondScore)" : "Black \(firstScore), White \(secondScore)"
     }
 }
 
@@ -62,6 +78,35 @@ struct Screen: Sendable {
     let games: [SavedGame]
     let damaged: Int
     let note: String
+    var kind: GameKind = .reversi
+    var fleet: FleetTable?
+}
+
+struct FleetTable: Sendable {
+    let us: Side
+    let position: Stamp
+    let sea: FleetSea
+    let layout: FleetLayout
+    let locked, pending, playable: Bool
+
+    init(_ match: FleetMatch, playable: Bool) {
+        us = match.us
+        position = match.stamp
+        sea = match.sea
+        layout = match.layout
+        locked = match.locked
+        pending = match.pending
+        self.playable = playable
+    }
+
+    var id: String { String(position.id.hex.prefix(4)).uppercased() }
+    var digest: String { String(position.digest.hex.prefix(6)).uppercased() }
+    var finished: Bool { sea.finished && !pending }
+    var canAim: Bool { playable && !pending && sea.turn == us && sea.aiming }
+    var opponent: FleetLayout? {
+        guard finished else { return nil }
+        return sea.revealed[sea.winner == us ? 0 : 1]
+    }
 }
 
 extension Table {

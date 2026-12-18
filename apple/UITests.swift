@@ -3,6 +3,9 @@ import XCTest
 private let bundleID = "org.minifish.aeroboard.testing"
 #if os(macOS)
     import AppKit
+    private let desktopProfiles = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent(".build/apple/MacUITests/profiles")
     private let desktopURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent(".build/apple/ui/mac/debug/AeroBoard.app")
@@ -15,15 +18,13 @@ final class UITests: XCTestCase {
         private let offlinePID = ProcessInfo.processInfo.environment["AEROBOARD_OFFLINE_PID"].flatMap(Int32.init)
     #else
         private let app = XCUIApplication(bundleIdentifier: bundleID)
-        private let profileID = UUID().uuidString
     #endif
+    private let profileID = UUID().uuidString
 
     override func setUp() async throws {
         continueAfterFailure = false
         #if os(macOS)
-            let saves = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent(".build/apple/MacUITests/profiles/\(UUID().uuidString)")
+            let saves = desktopProfiles.appendingPathComponent("test-" + profileID)
             app.launchEnvironment["AEROBOARD_SAVES"] = saves.path
             if offlinePID != nil {
                 assertOfflineProcess()
@@ -42,14 +43,20 @@ final class UITests: XCTestCase {
         XCTAssertFalse(app.buttons["Resume"].exists)
     }
 
-    #if os(iOS)
-        private func snapshot(_ name: String) {
-            let image = XCTAttachment(screenshot: app.screenshot())
-            image.name = name
-            image.lifetime = .keepAlways
-            add(image)
-        }
-    #endif
+    private var gameWindow: XCUIElement {
+        #if os(macOS)
+            app.windows.firstMatch
+        #else
+            app
+        #endif
+    }
+
+    private func snapshot(_ name: String) {
+        let image = XCTAttachment(screenshot: gameWindow.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
 
     private var legal: XCUIElementQuery {
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'legal move'"))
@@ -186,59 +193,226 @@ final class UITests: XCTestCase {
     #endif
 }
 
-#if os(iOS)
-    extension UITests {
-        // Only the two test runners exchange the names and codes visible to
-        // their respective users. No game data goes through this directory.
-        func testNearby() async throws {
-            defer { app.terminate() }
+extension XCUIElement {
+    // SwiftUI Text can expose its string as AXValue on macOS.
+    fileprivate var displayedText: String {
+        let text = label
+        return text.isEmpty ? (value as? String ?? "") : text
+    }
+
+    fileprivate func choose() {
+        #if os(macOS)
+            click()
+        #else
+            tap()
+        #endif
+    }
+}
+
+extension UITests {
+    // Only the two test runners exchange the names and codes visible to
+    // their respective users. No game data goes through this directory.
+    #if os(iOS)
+        func testNearby() async throws { try await playNearby(fleet: false) }
+    #endif
+    func testFleetDuel() async throws { try await playNearby(fleet: true) }
+
+    /// Find a valid move from the same labels available to VoiceOver. The
+    /// private layout is random and is never supplied to the UI test driver.
+    private func dragScout() throws {
+        let cells = app.buttons.matching(NSPredicate(format: "identifier MATCHES '[A-F][1-6]'"))
+        func squares(_ text: String) -> [Int] {
+            cells.matching(NSPredicate(format: "label CONTAINS %@", text)).allElementsBoundByIndex.map {
+                let id = Array($0.identifier.utf8)
+                return Int(id[1] - 49) * 6 + Int(id[0] - 65)
+            }.sorted()
+        }
+        func name(_ i: Int) -> String { String(UnicodeScalar(65 + i % 6)!) + String(i / 6 + 1) }
+        let scout = squares("Scout")
+        guard scout.count == 2 else { return XCTFail("Expected a two-square Scout") }
+        let stride = scout[1] - scout[0]
+        let open = Set(squares("open water"))
+        let next = try XCTUnwrap(
+            open.sorted().first { i in
+                (stride == 6 || i % 6 < 5) && open.contains(i + stride)
+            })
+        let from = app.buttons[name(scout[0])]
+        let to = app.buttons[name(next)]
+        #if os(macOS)
+            from.click(forDuration: 0.2, thenDragTo: to)
+        #else
+            from.press(forDuration: 0.2, thenDragTo: to)
+        #endif
+        XCTAssertEqual(squares("Scout"), [next, next + stride])
+    }
+
+    private func playNearby(fleet: Bool) async throws {
+        defer { app.terminate() }
+        if fleet {
+            app.buttons["Fleet Duel"].choose()
+            XCTAssertTrue(app.buttons["Fleet Duel rules"].waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["Play AI"].exists)
+            snapshot("Fleet cover")
+            app.buttons["How to play"].choose()
+            XCTAssertTrue(app.staticTexts["Follow the ripples"].waitForExistence(timeout: 6))
+            snapshot("Fleet rules")
+            app.buttons["Back"].choose()
+        }
+        #if os(macOS)
+            let tmp = URL.cachesDirectory.appending(path: "AeroBoardUI")
+        #else
             let tmp = FileManager.default.temporaryDirectory
-            let id = profileID
-            let dir = tmp.appendingPathComponent(id)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let marker = tmp.appendingPathComponent("AeroBoard.ready")
-            try id.write(to: marker, atomically: true, encoding: .utf8)
-            defer {
-                try? FileManager.default.removeItem(at: marker)
-                try? FileManager.default.removeItem(at: dir)
-            }
-            func publish(_ name: String, _ data: String) throws {
-                try data.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
-            }
-            func read(_ name: String) async throws -> String {
-                for _ in 0..<300 {
-                    if let value = try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8) {
-                        return value
-                    }
-                    try await Task.sleep(nanoseconds: 100_000_000)
+        #endif
+        let id = profileID
+        let dir = tmp.appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let marker = tmp.appendingPathComponent("AeroBoard.ready")
+        try id.write(to: marker, atomically: true, encoding: .utf8)
+        defer {
+            try? FileManager.default.removeItem(at: marker)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        func publish(_ name: String, _ data: String) throws {
+            try data.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        func read(_ name: String) async throws -> String {
+            for _ in 0..<300 {
+                if let value = try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8) {
+                    return value
                 }
-                throw NSError(domain: "Waiting for Mac \(name)", code: 1)
+                try await Task.sleep(nanoseconds: 100_000_000)
             }
-            app.buttons["Nearby"].tap()
-            let own = element("Nearby name")
-            XCTAssertTrue(own.waitForExistence(timeout: 10))
-            let mac = try await read("mac")
-            XCTAssertTrue(app.buttons["Invite \(mac)"].waitForExistence(timeout: 15))
-            snapshot("Players")
-            try publish("invite-me", own.label)
-            let decline = app.buttons["Decline"]
-            XCTAssertTrue(decline.waitForExistence(timeout: 15))
-            XCTAssertTrue(app.buttons["Accept & verify"].exists)
-            try publish("declining", "yes")
-            decline.tap()
-            let second = try await read("mac-again")
-            XCTAssertNotEqual(mac, second)
-            let invite = app.buttons["Invite \(second)"]
-            XCTAssertTrue(invite.waitForExistence(timeout: 15))
-            try publish("phone", own.label)
-            invite.tap()
-            let code = element("Pairing code")
-            XCTAssertTrue(code.waitForExistence(timeout: 12))
-            snapshot("Compare")
-            let other = try await read("mac-code")
-            XCTAssertEqual(code.label, other)
-            try publish("phone-code", code.label)
-            app.buttons["Codes match"].tap()
+            throw NSError(domain: "Waiting for Mac \(name)", code: 1)
+        }
+        app.buttons["Nearby"].choose()
+        let own = element("Nearby name")
+        XCTAssertTrue(own.waitForExistence(timeout: 10))
+        let mac = try await read("mac")
+        XCTAssertTrue(app.buttons["Invite \(mac)"].waitForExistence(timeout: 15))
+        snapshot("Players")
+        let name = own.displayedText
+        XCTAssertFalse(name.isEmpty)
+        try publish("invite-me", name)
+        let decline = app.buttons["Decline"]
+        XCTAssertTrue(decline.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Accept & verify"].exists)
+        try publish("declining", "yes")
+        decline.choose()
+        let second = try await read("mac-again")
+        XCTAssertNotEqual(mac, second)
+        let invite = app.buttons["Invite \(second)"]
+        XCTAssertTrue(invite.waitForExistence(timeout: 15))
+        try publish("phone", own.displayedText)
+        invite.choose()
+        let code = element("Pairing code")
+        XCTAssertTrue(code.waitForExistence(timeout: 12))
+        snapshot("Compare")
+        let other = try await read("mac-code")
+        let localCode = code.displayedText
+        XCTAssertEqual(localCode, other)
+        try publish("phone-code", localCode)
+        app.buttons["Codes match"].choose()
+        if fleet {
+            let ready = app.buttons["Ready"]
+            XCTAssertTrue(ready.waitForExistence(timeout: 10))
+            let cells = app.descendants(matching: .any).matching(NSPredicate(format: "identifier MATCHES '[A-F][1-6]'"))
+            XCTAssertEqual(cells.count, 36)
+            for id in ["A1", "F1", "A6", "F6", "Shuffle", "Rotate", "Ready"] {
+                XCTAssertTrue(gameWindow.frame.contains(element(id).frame), id)
+            }
+            snapshot("Private deployment")
+            #if os(macOS)
+                app.typeKey("s", modifierFlags: [])
+                app.buttons["Scout"].click()
+                app.typeKey("r", modifierFlags: [])
+            #else
+                app.buttons["Shuffle"].choose()
+                app.buttons["Scout"].choose()
+                app.buttons["Rotate"].choose()
+            #endif
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'open water'")).firstMatch.choose()
+            try dragScout()
+            ready.choose()
+            let aim = app.buttons["Select a target"]
+            XCTAssertTrue(aim.waitForExistence(timeout: 12))
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'untried'")).count, 36)
+            snapshot("Concealed sea")
+            for (i, coordinate) in ["F2", "E1", "A1", "B1", "C1", "D1", "A3", "A4", "A5", "E6", "F6"].enumerated() {
+                XCTAssertTrue(aim.waitForExistence(timeout: 12))
+                #if os(macOS)
+                    if i == 0 {
+                        for _ in 0..<5 { app.typeKey(.rightArrow, modifierFlags: []) }
+                        app.typeKey(.downArrow, modifierFlags: [])
+                        app.typeKey(.return, modifierFlags: [])
+                    } else {
+                        app.buttons[coordinate].click()
+                    }
+                #else
+                    app.buttons[coordinate].choose()
+                #endif
+                let fire = app.buttons["Fire at " + coordinate]
+                XCTAssertTrue(fire.waitForExistence(timeout: 5))
+                if i == 2 { snapshot("Aimed shot") }
+                #if os(macOS)
+                    if i == 0 { app.typeKey(.space, modifierFlags: []) } else { fire.click() }
+                #else
+                    fire.choose()
+                #endif
+                if i == 1 {
+                    XCTAssertTrue(aim.waitForExistence(timeout: 12))
+                    XCTAssertTrue(element("F2").label.contains("Miss"))
+                    XCTAssertTrue(element("E1").label.contains("Ripple"))
+                    app.buttons["B2"].choose()
+                    XCTAssertTrue(app.buttons["Fire at B2"].exists)
+                    app.buttons["F2"].choose()
+                    XCTAssertFalse(app.buttons["Fire at B2"].exists)
+                    XCTAssertFalse(app.buttons["Fire at F2"].exists)
+                    XCTAssertTrue(element("Fleet status").label.contains("F2 · Miss"))
+                    XCTAssertFalse(aim.isEnabled)
+                    app.terminate()
+                    _ = try await read("away")
+                    app.launch()
+                    XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
+                    app.buttons["Resume"].choose()
+                    app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fleet Duel'")).firstMatch.choose()
+                    _ = try await read("restored")
+                    XCTAssertTrue(aim.waitForExistence(timeout: 15))
+                    XCTAssertTrue(element("E1").label.contains("Ripple"))
+                } else if i == 5 {
+                    XCTAssertTrue(aim.waitForExistence(timeout: 12))
+                    XCTAssertTrue(element("D1").label.contains("Flagship sunk"))
+                    snapshot("Flagship sunk")
+                    app.buttons["My fleet"].choose()
+                    XCTAssertTrue(app.buttons["Back to targets"].waitForExistence(timeout: 6))
+                    snapshot("Own waters")
+                    app.buttons["Back to targets"].choose()
+                }
+            }
+            XCTAssertTrue(app.buttons["Rematch"].waitForExistence(timeout: 12))
+            try publish("verified", "yes")
+            let digest = try await read("fleet-final")
+            XCTAssertTrue(element("Fleet status").label.contains("Victory"))
+            XCTAssertTrue(
+                app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", digest, digest))
+                    .firstMatch.exists)
+            snapshot("Fleet result")
+            app.buttons["Rematch"].choose()
+            XCTAssertTrue(ready.waitForExistence(timeout: 12))
+            XCTAssertTrue(app.staticTexts["They fire first"].exists)
+            try publish("leave", "yes")
+            XCTAssertTrue(app.buttons["Reconnect"].waitForExistence(timeout: 12))
+            XCTAssertFalse(app.buttons["Continue vs AI"].exists)
+            snapshot("Fleet paused")
+            app.buttons["Back"].choose()
+            app.buttons["Resume"].choose()
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fleet Duel'")).count, 2)
+            snapshot("Fleet saves")
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Victory'")).firstMatch.choose()
+            XCTAssertTrue(app.buttons["Reconnect"].waitForExistence(timeout: 8))
+            XCTAssertTrue(element("Fleet status").label.contains("Victory"))
+            return
+        }
+        #if os(iOS)
             let c4 = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'C4,'")).firstMatch
             XCTAssertTrue(c4.waitForExistence(timeout: 8))
             c4.tap()
@@ -296,6 +470,6 @@ final class UITests: XCTestCase {
             XCTAssertTrue(element("Game status").label.contains(final))
             XCTAssertEqual(legal.count, 0)
             snapshot("Archived result")
-        }
+        #endif
     }
-#endif
+}

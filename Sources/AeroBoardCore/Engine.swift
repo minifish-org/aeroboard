@@ -6,7 +6,10 @@ enum Command: Sendable {
     case resume(String)
     case place(Stamp, Int)
     case rematch
-    case nearby
+    case nearby, fleetDuel
+    case arrange(Bytes, FleetLayout)
+    case lockFleet(Bytes)
+    case fire(Stamp, Int)
     case invite(String)
     case confirm(String)
     case decline, declineRematch, reconnect, pause, branch
@@ -21,7 +24,9 @@ final class Engine: @unchecked Sendable {
     private let store: Store
     private let publish: @Sendable (Screen) -> Void
     private var library = Library()
-    private var match: Match?
+    private var current: GameRecord?
+    private var kind = GameKind.reversi
+    private var match: Match? { current?.discs }
     private var search: Task<Void, Never>?
     private var searchID: UUID?
     private var note = ""
@@ -58,7 +63,8 @@ final class Engine: @unchecked Sendable {
         publish(
             Screen(
                 table: match.map { Table($0, playable: playable) }, nearby: lobby,
-                games: library.games, damaged: library.damaged, note: note))
+                games: library.games, damaged: library.damaged, note: note, kind: kind,
+                fleet: current?.duel.map { FleetTable($0, playable: playable) }))
     }
 
     private var lobby: Nearby? {
@@ -74,7 +80,7 @@ final class Engine: @unchecked Sendable {
                 state: .comparing, name: radio.chosen?.label, code: code,
                 incoming: incoming, confirmed: confirmed)
         default:
-            if match != nil { return Nearby(state: .reconnecting) }
+            if current != nil { return Nearby(state: .reconnecting) }
             if let peer = radio.chosen { return Nearby(state: .contacting, name: peer.label) }
             return Nearby(state: .browsing, name: radio.me.label, peers: radio.players)
         }
@@ -89,10 +95,11 @@ final class Engine: @unchecked Sendable {
 
     private func exitGame() {
         cancelSearch()
-        disconnect(match == nil ? .decline : .leave)
+        disconnect(current == nil ? .decline : .leave)
         nearby = false
         resumeRadio = false
-        match = nil
+        current = nil
+        kind = .reversi
         note = ""
     }
 
@@ -100,7 +107,7 @@ final class Engine: @unchecked Sendable {
         disconnect()
         nearby = true
         note = ""
-        let radio = try Radio(queue: queue, saved: match) { [weak self] event in
+        let radio = try Radio(queue: queue, kind: kind, saved: current) { [weak self] event in
             guard let self else { return }
             self.perform { try self.receive(event) }
         }
@@ -118,12 +125,12 @@ final class Engine: @unchecked Sendable {
             }
         case .secured(_, let pin, let code, let outgoing):
             self.code = code
-            var session = Session(local: radio.key, remote: pin)
-            if let first = try session.start(outgoing: outgoing, saved: match) { try radio.send(first) }
+            var session = Session(local: radio.key, remote: pin, kind: kind)
+            if let first = try session.start(outgoing: outgoing, saved: current) { try radio.send(first) }
             self.session = session
         case .message(.leave), .message(.decline):
             disconnect()
-            if match == nil {
+            if current == nil {
                 try connect()
                 note = "Invitation ended."
             } else {
@@ -131,16 +138,16 @@ final class Engine: @unchecked Sendable {
             }
         case .message(let message):
             guard var session else { throw GameError.invalid }
-            let reply = try session.receive(message, store, &match)
+            let reply = try session.receive(message, store, &current)
             self.session = session
             if let reply { try radio.send(reply) }
-            if match?.pending == false { radio.acknowledged() }
+            if current?.pending == false { radio.acknowledged() }
             if session.phase == .starting || session.phase == .playing { radio.lock() }
             note = message == .noRematch ? "Rematch declined." : ""
         case .lost:
             disconnect()
-            if let match {
-                if !match.board.finished || match.pending { try connect() }
+            if let current {
+                if !current.finished || current.pending { try connect() }
             } else {
                 try connect()
                 note = "Connection lost. Invite again when both players are ready."
@@ -152,7 +159,7 @@ final class Engine: @unchecked Sendable {
     private func start(_ game: Match) throws {
         try store.create(game)
         exitGame()
-        match = game
+        current = .reversi(game)
     }
 
     private func handle(_ command: Command) throws {
@@ -185,32 +192,51 @@ final class Engine: @unchecked Sendable {
         case .new(let level): try start(Match(level))
         case .resume(let id):
             guard let bytes = Bytes(hex: id) else { throw GameError.damaged }
-            let game = try store.load(bytes)
+            let game = try store.loadRecord(bytes)
             exitGame()
+            kind = game.kind
             nearby = game.key != nil
-            match = game
-            if nearby && (!game.board.finished || game.pending) { try connect() }
+            current = game
+            if nearby && (!game.finished || game.pending) { try connect() }
         case .place(let stamp, let square):
             guard playable, let match, match.stamp == stamp, !match.pending,
                 match.us == match.board.turn, match.board.applying(.place(square)) != nil
             else { return }
             try play(.place(square))
-        case .nearby:
+        case .nearby, .fleetDuel:
             exitGame()
+            if case .fleetDuel = command { kind = .fleet }
             try connect()
+        case .arrange(let id, let placement):
+            guard playable, var game = current?.duel, game.setup.id == id, !game.locked else { return }
+            try store.update(&game) { try $0.arrange(placement) }
+            current = .fleet(game)
+            note = ""
+        case .lockFleet(let id):
+            // A shuffle or a move may already be queued when the player taps Ready.
+            // Always lock the deployment from the engine, never a stale view copy.
+            guard playable, var game = current?.duel, game.setup.id == id, !game.locked else { return }
+            try store.update(&game) { try $0.lock() }
+            current = .fleet(game)
+            note = ""
+        case .fire(let stamp, let square):
+            guard playable, let game = current?.duel, game.stamp == stamp, !game.pending,
+                game.sea.turn == game.us, game.sea.canFire(square)
+            else { return }
+            try playFleet(.fire(square))
         case .invite(let token):
-            guard match == nil, radio?.chosen == nil,
+            guard current == nil, radio?.chosen == nil,
                 radio?.players.contains(where: { $0.token == token }) == true
             else { return }
             try radio?.invite(token)
         case .confirm(let code):
             guard self.code == code, var session, case .verify(_, false) = session.phase else { return }
-            let messages = try session.confirm(store, &match)
+            let messages = try session.confirm(store, &current)
             self.session = session
             for message in messages { try radio?.send(message) }
             if session.phase == .starting { radio?.lock() }
         case .decline:
-            if nearby && match == nil {
+            if nearby && current == nil {
                 disconnect(.decline)
                 try connect()
             }
@@ -228,10 +254,10 @@ final class Engine: @unchecked Sendable {
         case .rematch:
             if let game = match, let level = game.level {
                 try start(Match(level, us: game.board.finished ? game.us.other : .black))
-            } else if match?.board.finished == true, match?.pending == false, var session,
+            } else if current?.finished == true, current?.pending == false, var session,
                 session.phase == .playing || session.phase == .offered
             {
-                let reply = try session.rematch(store, &match)
+                let reply = try session.rematch(store, &current)
                 self.session = session
                 try radio?.send(reply)
             }
@@ -244,13 +270,26 @@ final class Engine: @unchecked Sendable {
     private func play(_ action: Action) throws {
         guard var game = match else { throw GameError.illegal }
         let step = try store.update(&game) { try $0.play(action) }
-        match = game
+        current = .reversi(game)
         try radio?.send(.action(step))
         note = ""
     }
 
+    private func playFleet(_ action: FleetAction) throws {
+        guard var game = current?.duel, let radio else { throw GameError.illegal }
+        let step = try store.update(&game) { try $0.play(action) }
+        current = .fleet(game)
+        try radio.send(.fleetStep(step))
+        note = ""
+    }
+
     private func advance() throws {
-        guard playable, search == nil, let game = match, !game.pending else { return }
+        guard playable, search == nil else { return }
+        if let duel = current?.duel {
+            if let action = duel.automatic { try playFleet(action) }
+            return
+        }
+        guard let game = match, !game.pending else { return }
         if game.board.mustPass && (game.level != nil || game.board.turn == game.us) {
             try play(.pass)
         }

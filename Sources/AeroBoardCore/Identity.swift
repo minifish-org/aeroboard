@@ -7,22 +7,41 @@ import Security
 struct Peer: Hashable, Sendable {
     let name: String
     let certificate: Bytes
-    let resuming: Bool
+    enum Scope: Hashable, Sendable {
+        case reversi, resumeReversi, fleet
+        case resumeFleet(Bytes)
 
-    init(certificate: Bytes, pin: Bytes, resuming: Bool) {
+        var prefix: String {
+            switch self {
+            case .reversi: "p2-"
+            case .resumeReversi: "r2-"
+            case .fleet: "f2-"
+            case .resumeFleet: "d2-"
+            }
+        }
+
+        var context: Bytes {
+            if case .resumeFleet(let id) = self { return id }
+            return []
+        }
+    }
+
+    let scope: Scope
+
+    init(certificate: Bytes, pin: Bytes, scope: Scope) {
         self.certificate = certificate
-        self.resuming = resuming
-        let prefix = resuming ? "r2-" : "p2-"
-        let tag = (Bytes(prefix.utf8) + certificate + pin).sha256.prefix(14)
+        self.scope = scope
+        let prefix = scope.prefix
+        let tag = (Bytes(prefix.utf8) + certificate + pin + scope.context).sha256.prefix(14)
         name = prefix + certificate.hex + Bytes(tag).hex
     }
 
-    init?(name: String, resuming: Bool) {
-        guard name.utf8.count == 63, name.hasPrefix(resuming ? "r2-" : "p2-"),
+    init?(name: String, scope: Scope) {
+        guard name.utf8.count == 63, name.hasPrefix(scope.prefix),
             let bytes = Bytes(hex: String(name.dropFirst(3))), bytes.count == 30
         else { return nil }
         self.name = name
-        self.resuming = resuming
+        self.scope = scope
         certificate = Bytes(bytes.prefix(16))
     }
 
@@ -32,7 +51,7 @@ struct Peer: Hashable, Sendable {
     }
 
     func matches(_ pin: Bytes) -> Bool {
-        self == Peer(certificate: certificate, pin: pin, resuming: resuming)
+        self == Peer(certificate: certificate, pin: pin, scope: scope)
     }
 
     static func choices(_ peers: [Peer]) -> [Player] {

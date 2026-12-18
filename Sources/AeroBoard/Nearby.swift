@@ -7,7 +7,7 @@ struct NearbyPage: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Header(title: "Nearby")
+            Header(title: game.screen.kind == .fleet ? "Fleet Duel" : "Nearby")
             ScrollView {
                 VStack(spacing: 18) {
                     if !note.isEmpty { Notice(text: note) }
@@ -54,7 +54,7 @@ struct NearbyPage: View {
         .frame(maxWidth: .infinity)
         .background(Color.mint, in: .rect(cornerRadius: 21))
         Text(
-            "Turn on Wi-Fi, allow Local Network access and open Nearby on both devices. Choose the name on the other screen."
+            "Open \(game.screen.kind.rawValue) and tap Nearby on both devices. Turn on Wi-Fi, allow Local Network access and choose the name on the other screen."
         )
         .font(.system(size: 16))
         .fixedSize(horizontal: false, vertical: true)
@@ -107,10 +107,12 @@ struct NearbyPage: View {
             .background(Color.mint, in: .rect(cornerRadius: 18))
             .accessibilityLabel(code)
             .accessibilityIdentifier("Pairing code")
-        Text("Compare all 12 characters in person. Only accept if both screens show the same code.")
-            .font(.system(size: 17))
-            .fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.center)
+        Text(
+            "Compare all 12 characters in person. Confirm only if both screens show \(game.screen.kind.rawValue) and the same code."
+        )
+        .font(.system(size: 17))
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.center)
         if lobby.confirmed == true {
             Text("Waiting for the other player…").font(.label(16)).foregroundStyle(Color.pine)
         } else {

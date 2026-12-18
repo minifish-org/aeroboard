@@ -3,6 +3,10 @@ import Foundation
 enum Message: Codable, Equatable, Sendable {
     case hello(Proof)
     case invite(Setup)
+    case fleetInvite(FleetSetup)
+    case fleetRematch(FleetSetup)
+    case fleetHistory(FleetHistory)
+    case fleetStep(FleetStep)
     case verified(Stamp)
     case decline
     case history(History)
@@ -27,7 +31,9 @@ struct Frames {
     var incomplete: Bool { !buffer.isEmpty || expected != nil }
 
     static func encode(_ message: Message) throws -> Data {
-        let body = try JSONEncoder().encode(Packet(version: version, message: message))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let body = try encoder.encode(Packet(version: version, message: message))
         guard body.count <= limit else { throw GameError.invalid }
         var bytes = withUnsafeBytes(of: UInt32(body.count).bigEndian) { Data($0) }
         bytes.append(body)
@@ -73,28 +79,56 @@ struct Session {
     let local: SigningKey
     let remote: Bytes
     private(set) var phase: Phase = .awaitingInvite
-    private var proposal: Match?
+    let kind: GameKind
+    private var proposal: GameRecord?
     private var peerVerified = false
 
-    init(local: SigningKey, remote: Bytes) {
+    init(local: SigningKey, remote: Bytes, kind: GameKind = .reversi) {
         self.local = local
         self.remote = remote
+        self.kind = kind
     }
 
-    mutating func start(outgoing: Bool, saved: Match?) throws -> Message? {
+    private func proposed(_ message: Message, us: Side) throws -> GameRecord {
+        switch (kind, message) {
+        case (.reversi, .invite(let setup)), (.reversi, .rematch(let setup)):
+            return .reversi(try Match(setup, us: us, key: local, peer: remote))
+        case (.fleet, .fleetInvite(let setup)), (.fleet, .fleetRematch(let setup)):
+            return .fleet(try FleetMatch(setup, us: us, key: local, peer: remote))
+        default: throw GameError.version
+        }
+    }
+
+    private mutating func offer(us: Side, rematch: Bool) throws -> Message {
+        let players = us == .black ? [local.pin, remote] : [remote, local.pin]
+        let message: Message
+        switch kind {
+        case .reversi:
+            let setup = Setup(players: players)
+            message = rematch ? .rematch(setup) : .invite(setup)
+        case .fleet:
+            let setup = FleetSetup(players: players)
+            message = rematch ? .fleetRematch(setup) : .fleetInvite(setup)
+        }
+        proposal = try proposed(message, us: us)
+        phase = rematch ? .offering : .verify(incoming: false, confirmed: false)
+        return message
+    }
+
+    mutating func start(outgoing: Bool, saved: GameRecord?) throws -> Message? {
         if let saved {
-            guard saved.key == local, saved.peer == remote else { throw GameError.identity }
+            guard saved.kind == kind, saved.key == local, saved.peer == remote else { throw GameError.identity }
             phase = .recovering
-            return .history(try saved.history())
+            switch saved {
+            case .reversi(let match): return .history(try match.history())
+            case .fleet(let match): return .fleetHistory(try match.history())
+            }
         }
         guard outgoing else { return nil }
-        let setup = Setup(players: [local.pin, remote])
-        proposal = try Match(setup, us: .black, key: local, peer: remote)
-        phase = .verify(incoming: false, confirmed: false)
-        return .invite(setup)
+        return try offer(us: .black, rematch: false)
     }
 
-    private mutating func install(_ store: Store, _ current: inout Match?) throws -> Message {
+    private mutating func install(_ store: Store, _ current: inout GameRecord?) throws -> Message {
         guard let proposal else { throw GameError.invalid }
         try store.create(proposal)
         current = proposal
@@ -103,7 +137,7 @@ struct Session {
         return .ready(proposal.stamp)
     }
 
-    mutating func confirm(_ store: Store, _ current: inout Match?) throws -> [Message] {
+    mutating func confirm(_ store: Store, _ current: inout GameRecord?) throws -> [Message] {
         guard case .verify(let incoming, false) = phase, let proposal else { throw GameError.illegal }
         var replies: [Message] = [.verified(proposal.stamp)]
         phase = .verify(incoming: incoming, confirmed: true)
@@ -111,18 +145,12 @@ struct Session {
         return replies
     }
 
-    mutating func rematch(_ store: Store, _ current: inout Match?) throws -> Message {
-        guard let game = current, game.board.finished, !game.pending,
-            let players = game.setup.players
+    mutating func rematch(_ store: Store, _ current: inout GameRecord?) throws -> Message {
+        guard let game = current, game.finished, !game.pending, game.key != nil
         else { throw GameError.illegal }
         switch phase {
-        case .playing:
-            let setup = Setup(players: Array(players.reversed()))
-            proposal = try Match(setup, us: game.us.other, key: local, peer: remote)
-            phase = .offering
-            return .rematch(setup)
-        case .offered:
-            return try install(store, &current)
+        case .playing: return try offer(us: game.us.other, rematch: true)
+        case .offered: return try install(store, &current)
         default: throw GameError.illegal
         }
     }
@@ -134,48 +162,55 @@ struct Session {
         return .noRematch
     }
 
-    mutating func receive(_ message: Message, _ store: Store, _ current: inout Match?) throws -> Message? {
+    mutating func receive(_ message: Message, _ store: Store, _ current: inout GameRecord?) throws -> Message? {
         switch (phase, message) {
         case (_, .ping): return .pong
         case (_, .pong): return nil
-        case (.awaitingInvite, .invite(let setup)):
-            proposal = try Match(setup, us: .white, key: local, peer: remote)
+        case (.awaitingInvite, .invite), (.awaitingInvite, .fleetInvite):
+            proposal = try proposed(message, us: .white)
             phase = .verify(incoming: true, confirmed: false)
         case (.verify(_, let confirmed), .verified(let stamp)):
             guard stamp == proposal?.stamp else { throw GameError.invalid }
             peerVerified = true
             if confirmed { return try install(store, &current) }
         case (.recovering, .history(let history)):
-            guard var game = current else { throw GameError.invalid }
+            guard var game = current?.discs else { throw GameError.invalid }
             let head = try store.update(&game) { try $0.reconcile(history) }
-            current = game
+            current = .reversi(game)
+            phase = .starting
+            return .ready(head)
+        case (.recovering, .fleetHistory(let history)):
+            guard var game = current?.duel else { throw GameError.invalid }
+            let head = try store.update(&game) { try $0.reconcile(history) }
+            current = .fleet(game)
             phase = .starting
             return .ready(head)
         case (.starting, .ready(let stamp)):
-            guard var game = current, game.stamp == stamp else { throw GameError.divergent }
-            try store.update(&game) { try $0.acknowledge(stamp) }
-            current = game
+            guard current?.stamp == stamp else { throw GameError.divergent }
+            try acknowledge(stamp, store, &current)
             phase = .playing
         case (.playing, .action(let step)), (.offering, .action(let step)), (.offered, .action(let step)):
-            guard var game = current else { throw GameError.invalid }
+            guard var game = current?.discs else { throw GameError.invalid }
             let ack = try store.update(&game) { try $0.receive(step) }
-            current = game
+            current = .reversi(game)
+            return .ack(ack)
+        case (.playing, .fleetStep(let step)), (.offering, .fleetStep(let step)), (.offered, .fleetStep(let step)):
+            guard var game = current?.duel else { throw GameError.invalid }
+            let ack = try store.update(&game) { try $0.receive(step) }
+            current = .fleet(game)
             return .ack(ack)
         case (.playing, .ack(let ack)), (.offering, .ack(let ack)), (.offered, .ack(let ack)):
-            guard var game = current else { throw GameError.invalid }
-            try store.update(&game) { try $0.acknowledge(ack) }
-            current = game
-        case (.playing, .rematch(let setup)), (.offering, .rematch(let setup)):
-            guard let game = current, game.board.finished, !game.pending,
-                game.setup.id != setup.id
-            else { throw GameError.illegal }
-            let offer = try Match(setup, us: game.us.other, key: local, peer: remote)
+            try acknowledge(ack, store, &current)
+        case (.playing, .rematch), (.offering, .rematch), (.playing, .fleetRematch), (.offering, .fleetRematch):
+            guard let game = current, game.finished, !game.pending else { throw GameError.illegal }
+            let next = try proposed(message, us: game.us.other)
+            guard next.stamp.id != game.stamp.id else { throw GameError.invalid }
             if phase == .playing {
-                proposal = offer
+                proposal = next
                 phase = .offered
             } else if game.us == .white {
-                // Crossed offers already imply consent. The previous Black player's ID wins.
-                proposal = offer
+                // Crossed offers already imply consent. The previous first player's ID wins.
+                proposal = next
                 return try install(store, &current)
             }
         case (.offering, .ready(let stamp)):
@@ -189,5 +224,17 @@ struct Session {
         default: throw GameError.invalid
         }
         return nil
+    }
+
+    private func acknowledge(_ ack: Stamp, _ store: Store, _ current: inout GameRecord?) throws {
+        switch current {
+        case .reversi(var match):
+            try store.update(&match) { try $0.acknowledge(ack) }
+            current = .reversi(match)
+        case .fleet(var match):
+            try store.update(&match) { try $0.acknowledge(ack) }
+            current = .fleet(match)
+        case nil: throw GameError.invalid
+        }
     }
 }

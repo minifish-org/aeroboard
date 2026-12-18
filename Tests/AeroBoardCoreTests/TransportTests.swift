@@ -61,13 +61,13 @@ final class TransportTests: XCTestCase {
         let second = try Identity()
         XCTAssertNotEqual(first.certificate, second.certificate)
         let binding = Bytes.randomID().sha256
-        let peer = Peer(certificate: first.certificate, pin: alice.pin, resuming: true)
-        let another = Peer(certificate: second.certificate, pin: alice.pin, resuming: true)
-        XCTAssertEqual(Peer(name: peer.name, resuming: true), peer)
+        let peer = Peer(certificate: first.certificate, pin: alice.pin, scope: .resumeReversi)
+        let another = Peer(certificate: second.certificate, pin: alice.pin, scope: .resumeReversi)
+        XCTAssertEqual(Peer(name: peer.name, scope: .resumeReversi), peer)
         XCTAssertEqual(peer.name.utf8.count, 63)
-        XCTAssertNil(Peer(name: peer.name, resuming: false))
-        XCTAssertNil(Peer(name: peer.name + "x", resuming: true))
-        XCTAssertNil(Peer(name: "p1-" + String(repeating: "a", count: 60), resuming: false))
+        XCTAssertNil(Peer(name: peer.name, scope: .reversi))
+        XCTAssertNil(Peer(name: peer.name + "x", scope: .resumeReversi))
+        XCTAssertNil(Peer(name: "p1-" + String(repeating: "a", count: 60), scope: .reversi))
         XCTAssertFalse(peer.matches(bob.pin))
         XCTAssertNotEqual(peer.prefersOutgoing(to: another), another.prefersOutgoing(to: peer))
         let proof = try Proof(key: alice, peer: peer, binding: binding)
@@ -81,10 +81,10 @@ final class TransportTests: XCTestCase {
     }
 
     func testDuplicateLabelsAndDisappearingPeers() throws {
-        let alice = Peer(certificate: .randomID(), pin: SigningKey().pin, resuming: false)
+        let alice = Peer(certificate: .randomID(), pin: SigningKey().pin, scope: .reversi)
         var next = Array(alice.name.utf8)
         next[8] = next[8] == 97 ? 98 : 97
-        let clone = try XCTUnwrap(Peer(name: String(decoding: next, as: UTF8.self), resuming: false))
+        let clone = try XCTUnwrap(Peer(name: String(decoding: next, as: UTF8.self), scope: .reversi))
         XCTAssertNotEqual(alice.name, clone.name)
         XCTAssertEqual(alice.label, clone.label)
         let duplicate = Peer.choices([alice, clone])

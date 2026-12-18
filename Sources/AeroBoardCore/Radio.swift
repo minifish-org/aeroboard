@@ -63,20 +63,25 @@ final class Radio: @unchecked Sendable {
     private var links: [UUID: Link] = [:]
     private var selected: UUID?
     private var paired = false
-    private var pending: (step: Step, sent: TimeInterval, retried: Bool)?
+    private var pending: (message: Message, sent: TimeInterval, retried: Bool)?
     private let started = ProcessInfo.processInfo.systemUptime
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var chosen: Peer? { selected.flatMap { links[$0]?.peer } }
     var players: [Player] { Peer.choices(Array(endpoints.keys)) }
 
-    init(queue: DispatchQueue, saved: Match?, emit: @escaping (Event) -> Void) throws {
-        if let saved, saved.key == nil { throw GameError.illegal }
+    init(queue: DispatchQueue, kind: GameKind, saved: GameRecord?, emit: @escaping (Event) -> Void) throws {
+        if let saved, saved.key == nil || saved.kind != kind { throw GameError.illegal }
         self.queue = queue
         self.emit = emit
         identity = try Identity()
         key = saved?.key ?? SigningKey()
         expected = saved?.peer
-        me = Peer(certificate: identity.certificate, pin: key.pin, resuming: expected != nil)
+        let scope: Peer.Scope
+        switch kind {
+        case .reversi: scope = saved == nil ? .reversi : .resumeReversi
+        case .fleet: scope = saved.map { .resumeFleet($0.stamp.id) } ?? .fleet
+        }
+        me = Peer(certificate: identity.certificate, pin: key.pin, scope: scope)
     }
 
     func start() throws {
@@ -120,7 +125,7 @@ final class Radio: @unchecked Sendable {
             var found: [Peer: NWEndpoint] = [:]
             for result in results {
                 guard case .service(let name, _, _, _) = result.endpoint,
-                    let peer = Peer(name: name, resuming: self.expected != nil), peer != self.me,
+                    let peer = Peer(name: name, scope: self.me.scope), peer != self.me,
                     self.expected.map(peer.matches) ?? true
                 else { continue }
                 found[peer] = result.endpoint
@@ -149,7 +154,7 @@ final class Radio: @unchecked Sendable {
     }
 
     func invite(_ token: String) throws {
-        guard selected == nil, let peer = Peer(name: token, resuming: expected != nil),
+        guard selected == nil, let peer = Peer(name: token, scope: me.scope),
             let endpoint = endpoints[peer], links.count < 4
         else { throw GameError.unavailable }
         let parameters = identity.parameters(queue: queue) { $0 == peer.certificate }
@@ -256,7 +261,10 @@ final class Radio: @unchecked Sendable {
     func send(_ message: Message) throws {
         guard let selected, links[selected]?.authenticated == true else { throw GameError.unavailable }
         try write(message, to: selected)
-        if case .action(let step) = message { pending = (step, now, false) }
+        switch message {
+        case .action, .fleetStep: pending = (message, now, false)
+        default: break
+        }
     }
 
     func acknowledged() { pending = nil }
@@ -334,9 +342,9 @@ final class Radio: @unchecked Sendable {
             case .wait: break
             case .ping: try send(.ping)
             case .retry:
-                if let step = pending?.step {
+                if let message = pending?.message {
                     pending?.retried = true
-                    try write(.action(step), to: id)
+                    try write(message, to: id)
                 }
             case .reconnect: drop(id)
             }

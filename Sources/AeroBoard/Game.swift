@@ -4,6 +4,7 @@ import SwiftUI
 final class Game {
     enum Page { case main, rules, saves, copy }
     var page = Page.main
+    var selected = GameKind.reversi
     var level = Level.medium
     private(set) var screen = Screen(table: nil, nearby: nil, games: [], damaged: 0, note: "")
     @ObservationIgnored private var engine: Engine?

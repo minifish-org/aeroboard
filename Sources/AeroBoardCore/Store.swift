@@ -10,9 +10,11 @@ struct Store: Sendable {
     let directory: URL
     private static let limit = 64 * 1024
 
-    private struct File: Codable {
+    private struct Header: Decodable { let format: Int }
+
+    private struct File<Value: Codable>: Codable {
         let format: Int
-        let data: Match
+        let data: Value
         let checksum: Bytes
     }
 
@@ -27,11 +29,26 @@ struct Store: Sendable {
     }
 
     func load(_ id: Bytes) throws -> Match {
+        guard case .reversi(let match) = try loadRecord(id) else { throw GameError.damaged }
+        return match
+    }
+
+    func loadRecord(_ id: Bytes) throws -> GameRecord {
         guard id.count == 16 else { throw GameError.damaged }
         let handle = try FileHandle(forReadingFrom: url(id))
         defer { try? handle.close() }
         guard let raw = try handle.read(upToCount: Self.limit + 1), raw.count <= Self.limit,
-            let file = try? JSONDecoder().decode(File.self, from: raw), file.data.setup.id == id
+            let header = try? JSONDecoder().decode(Header.self, from: raw)
+        else { throw GameError.damaged }
+        if header.format == 3 {
+            guard let file = try? JSONDecoder().decode(File<FleetMatch>.self, from: raw),
+                file.data.setup.id == id, try encoder.encode(file) == raw,
+                try Bytes(encoder.encode(file.data)).sha256 == file.checksum
+            else { throw GameError.damaged }
+            try file.data.validate()
+            return .fleet(file.data)
+        }
+        guard let file = try? JSONDecoder().decode(File<Match>.self, from: raw), file.data.setup.id == id
         else { throw GameError.damaged }
         let payload: Bytes
         switch file.format {
@@ -50,7 +67,7 @@ struct Store: Sendable {
         }
         guard payload.sha256 == file.checksum else { throw GameError.damaged }
         try file.data.validate()
-        return file.data
+        return .reversi(file.data)
     }
 
     func list() throws -> Library {
@@ -63,22 +80,19 @@ struct Store: Sendable {
             guard let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
                 values.isRegularFile == true,
                 let id = Bytes(hex: file.deletingPathExtension().lastPathComponent),
-                let match = try? load(id)
+                let match = try? loadRecord(id)
             else {
                 damaged += 1
                 continue
             }
-            let summary = SavedGame(
-                id: id.hex, us: match.us, level: match.level, branch: match.source != nil,
-                finished: match.board.finished, black: match.board.score(.black),
-                white: match.board.score(.white), sequence: match.log.count)
-            entries.append((values.contentModificationDate ?? .distantPast, summary))
+            entries.append((values.contentModificationDate ?? .distantPast, match.summary))
         }
         entries.sort { ($0.0, $0.1.id) > ($1.0, $1.1.id) }
         return Library(games: entries.map(\.1), damaged: damaged)
     }
 
-    func create(_ match: Match) throws { try write(match, replacing: nil) }
+    func create(_ match: Match) throws { try create(.reversi(match)) }
+    func create(_ record: GameRecord) throws { try write(record, replacing: nil) }
 
     /// A failed write never publishes the new board or releases an acknowledgement.
     @discardableResult
@@ -86,30 +100,48 @@ struct Store: Sendable {
         var next = match
         let result = try change(&next)
         if next != match {
-            try write(next, replacing: match)
+            try write(.reversi(next), replacing: .reversi(match))
             match = next
         }
         return result
     }
 
-    private func write(_ match: Match, replacing old: Match?) throws {
-        try match.validate()
+    @discardableResult
+    func update<T>(_ match: inout FleetMatch, _ change: (inout FleetMatch) throws -> T) throws -> T {
+        var next = match
+        let result = try change(&next)
+        if next != match {
+            try write(.fleet(next), replacing: .fleet(match))
+            match = next
+        }
+        return result
+    }
+
+    private func encode<Value: Codable>(_ value: Value, format: Int) throws -> Data {
+        let checksum = try Bytes(encoder.encode(value)).sha256
+        return try encoder.encode(File(format: format, data: value, checksum: checksum))
+    }
+
+    private func write(_ record: GameRecord, replacing old: GameRecord?) throws {
+        let raw: Data
+        switch record {
+        case .reversi(let match):
+            try match.validate()
+            raw = try encode(match, format: 2)
+        case .fleet(let match):
+            try match.validate()
+            raw = try encode(match, format: 3)
+        }
+        guard raw.count <= Self.limit else { throw GameError.damaged }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let lock = open(directory.appending(path: ".writer").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw GameError.conflict }
-        let id = match.setup.id
+        let id = record.stamp.id
         if let old {
-            guard old.setup == match.setup, old.us == match.us, old.key == match.key,
-                old.level == match.level, old.source == match.source,
-                match.log.starts(with: old.log), match.confirmed >= old.confirmed,
-                try load(id) == old
-            else { throw GameError.conflict }
+            guard record.follows(old), try loadRecord(id) == old else { throw GameError.conflict }
         }
-        let checksum = try Bytes(encoder.encode(match)).sha256
-        let raw = try encoder.encode(File(format: 2, data: match, checksum: checksum))
-        guard raw.count <= Self.limit else { throw GameError.damaged }
 
         // Keep the temporary file on the same volume, owner-only even before rename.
         let temp = directory.appending(path: "." + UUID().uuidString)

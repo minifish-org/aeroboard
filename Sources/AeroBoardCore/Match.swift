@@ -9,7 +9,7 @@ enum GameError: LocalizedError {
         case .version: "Use the same version of AeroBoard on both devices."
         case .identity: "Couldn’t verify this player. Check the other device."
         case .invalid: "The latest move or message couldn’t be verified."
-        case .divergent: "The two histories disagree. Your saved moves are intact. Reconnect or play a local copy."
+        case .divergent: "The two histories disagree. Your save is intact. Check the game ID on both devices."
         case .damaged: "This save is damaged or needs another version of AeroBoard."
         case .conflict: "Another window changed this save. Go Home and reopen it."
         case .timeout: "The other player didn’t respond."
