@@ -1,0 +1,81 @@
+# AeroBoard
+
+Repository `minifish-org/aeroboard`
+
+Use `rg` and targeted file reads for code discovery.
+
+AeroBoard is an offline-first collection of turn-based tabletop games for travelers. Build for iPhone first and macOS second. A passenger should be able to launch a fresh install without internet and immediately play against a local AI. Two nearby passengers should be able to invite each other without accounts, a router, a hotspot, or a backend.
+
+## First milestone
+
+Keep one playable vertical slice of **Reversi**. Prioritize two people playing together. Local AI is a small offline extra. Inspect existing code, preserve unrelated work and keep the app runnable after each change.
+
+1. Use the shared SwiftUI app target in `AeroBoard.xcodeproj`. Keep development signing, builds and launch reproducible for iPhone and Mac.
+2. Verify deterministic Reversi, lightweight local play, save replay and resume independently of networking.
+3. Verify discovery, invitation, mutual authentication and bidirectional messaging with two clients of the production Swift engine. Keep a single Apple transport.
+4. Exercise the same board through SwiftUI, including interruption, reconnection, rematch and separate AI continuation.
+5. Record measured results, limitations and reproduction steps. Continue independent work if hardware or signing is unavailable and mark physical checks pending.
+
+AeroRoute is the original airline strategy game planned for AeroBoard. Keep it separate from the product name. Use `docs/AeroRoute.pdf` as visual inspiration and a future product reference only. Other ideas include hidden-fleet play, poker dice and dots and boxes. Defer additional games, generic plugin systems, multiplayer beyond two players and Windows/Linux backends until requested.
+
+## Engineering boundaries
+
+- Use Swift 6 throughout the product and tests. Target iOS 17+ and macOS 14+. Keep the native SwiftUI views in `Sources/AeroBoard` and the game, search, persistence and networking in `Sources/AeroBoardCore`. Keep scripts limited to building, signing, launching and running tests.
+- Keep the rules and AI independent of SwiftUI and networking. Use small Swift value types, Codable, CryptoKit, Security and Network.framework. Prefer the SDK and standard library. Avoid dependencies and new targets without a concrete need.
+- Swift Package Manager runs the core tests. Xcode builds the same core sources in the app. Keep one implementation, one app bundle identifier for normal builds and an isolated identifier for UI tests. Document actual commands in README.md. Keep signing credentials, device identifiers, test artifacts and user saves out of Git.
+- Keep views and observation on the main actor. Send immutable screen values and typed commands. Serialize game mutations, I/O and networking off the UI thread. Run cancellable search on immutable board copies. Document callback lifetime, isolation, ownership and cancellation. Verify framework APIs against the SDK.
+- No WebView, JavaScript runtime, game engine, hosted services, telemetry, remote fonts, model downloads or online activation. Bundle all runtime assets. No BLE, Mesh or internet relay fallback.
+
+## Reversi and AI
+
+- Represent the 8×8 board with two disjoint `UInt64` bitboards. Document coordinate mapping. Black starts with D5/E4, white with D4/E5. Black's initial legal moves are C4, D3, E6 and F5.
+- Expose a small pure rules API for legal moves, applying a move, passing, scoring and termination. Validate every action through this API regardless of source. Reject illegal input without changing state.
+- Capture every bracketed run in all eight directions. Mask board edges. Pass only when no move is legal for the current side. End when neither side can move, even with empty squares. Count discs and support draws.
+- Use bounded minimax or negamax with alpha-beta pruning. Start with mobility, corners and terminal disc difference. Use deterministic tie-breaking and fixed search depth in tests. Support easy, medium and hard through search budgets. Cancel stale work on restart, suspension or navigation. Ignore results for a superseded position.
+- Save a versioned initial state and ordered action log, including forced passes. Persist accepted moves atomically. Restore by replaying legal actions and verify the final state. Preserve valid version 1 saves, signatures and pairing identities. Upgrade only on a successful change. Handle incompatible or damaged saves without silently overwriting them.
+
+## Player experience
+
+- Home offers Play AI, Nearby and Resume when available. Opening Play AI must never trigger network discovery or local network permission prompts.
+- Keep all 64 squares visible and easy to tap. Show turn, score, legal targets, last move and pass or final result. Provide a rematch. Distinguish players with labels and shapes as well as color.
+- Respect safe areas, reduced motion, accessibility labels and desktop resizing. Support touch on iPhone and pointer and keyboard on Mac. Avoid continuous rendering while idle.
+- Nearby shows discoverable players, invites and explicit accept/decline. Handle simultaneous invites, duplicate names, cancellation, permission denial, disabled Wi-Fi and disappearing peers. Never require manual IP entry or a visible host role.
+- Pause on disconnect. Offer resume or an explicit local AI continuation as a separate save. Never silently replace a human opponent or merge an AI branch into a shared match.
+
+## Nearby networking
+
+- Use Apple Network.framework with Bonjour discovery and peer-to-peer Wi-Fi enabled on browsing, listening and connection parameters where applicable. Use public APIs only. Do not manipulate AWDL or call AirDrop. A listener is a transport role. Neither player owns authoritative game state.
+- Declare the exact Bonjour service type and a clear local network usage description in app configuration. Advertise only during explicit Nearby activity. Stop browsing and advertising when unnecessary. Use ephemeral peer identifiers and avoid broadcasting personal information.
+- Use TLS over TCP with an authenticated peer identity. Use an established pairing mechanism with explicit user verification for unknown peers. Bind reconnects to the verified opponent. Never accept arbitrary certificates or treat display names as identities. Document the trust model.
+- Use bounded length-prefixed Codable JSON frames. Handle partial reads, coalesced frames, timeouts, unknown versions and malformed messages. Agree on protocol version, rules version, match ID, colors, starting state and a deterministic tie-break for duplicate connections.
+- Exchange actions with match ID, sequence number, player, move or pass, and state digest. Define exactly which state the digest covers and use a stable canonical encoding and digest algorithm. Both peers validate turn, legality, sequence and resulting digest before committing. A digest checks consistency, not identity.
+- Acknowledge accepted actions. Duplicate delivery must be idempotent. On reconnect compare confirmed history, replay a missing legal suffix and verify agreement. On divergent histories pause and surface a recovery choice. Never silently overwrite or blindly trust a remote snapshot.
+- Treat suspension and termination as normal. Save before acknowledging, stop unnecessary work and reconnect on return. Do not depend on continuous background execution.
+
+## Verification and delivery
+
+Run relevant checks on a Mac with Xcode. Start with the following and record any substitutions. The network test explicitly opts into local discovery. Use an isolated simulator and the UI test procedures in README.md for app changes.
+
+```sh
+xcrun swift-format lint --strict -r Sources Tests apple/UITests.swift Package.swift
+swift build -j 2 -Xswiftc -warnings-as-errors
+swift test -j 2
+AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests
+scripts/apple.sh mac
+scripts/apple.sh sim
+scripts/apple.sh device
+```
+
+- Test initial moves, edge wraparound, multi-direction captures, invalid moves, forced passes, early termination, draws, deterministic replay and save round trips. Compare bitboard moves against a simple independent test implementation on generated reachable positions.
+- Run AI self-play with bounded budgets. Assert legal moves, disjoint bitboards, termination and repeatable outcomes under deterministic settings.
+- Test two peers over an in-memory transport. Inject fragmented frames, duplicates, stale actions, invalid turns, dropped acknowledgments, simultaneous invites, incompatible versions, reconnects and divergent histories. Assert identical histories and final scores after recovery.
+- Verify a fresh offline launch and a full AI match with every radio disabled. Check app termination and resume. Verify iPhone and Mac layouts and controls.
+- For the decisive Nearby test use two physical iPhones in airplane mode with Wi-Fi manually enabled, no joined network, no hotspot and no internet. Record Bluetooth state and any system prerequisites. Test discovery, invitation, a full game, interruption, reconnect and identical final scores. Repeat iPhone to Mac without shared infrastructure. Follow applicable airline rules.
+- Record device models, OS versions, permission state, radio settings, timings and observed failures in docs/validation.md. Simulator, loopback and shared-LAN success do not establish router-free discovery. Keep unsupported configurations explicit.
+- At handoff summarize changes, executed checks, remaining device tests and the next reproducible action. Never claim airplane-mode compatibility until demonstrated on physical devices.
+
+## Future AeroRoute design notes
+
+Preserve the concept for later work. Two airlines start in Singapore and Beijing with 20 cash and three aircraft each. Each gets two actions per round for 15 rounds. The initial map has 12 Asian cities and 16 possible routes. Players open routes, buy or reassign aircraft, upgrade hubs and compete for limited passenger demand. Connecting routes unlock transfer traffic. Final assets combine cash, aircraft residual value, airports and routes.
+
+Before implementation specify demand rounding, transfer capacity, settlement order and asset valuation. Use simulation to assess starting-city balance. Defer seasonal events, multiple aircraft types and financing. Reuse the transport only where the game's information model permits it.

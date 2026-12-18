@@ -1,88 +1,85 @@
 # AeroBoard
 
-A Reversi table for two nearby travelers on iPhone and Mac. In a [physical retest](docs/validation.md#physical-retest-with-the-updated-mac), an iPhone and the updated Mac exchanged 34 actions over direct Wi-Fi without reconnecting, including a pause of nearly two minutes between moves. [Full airplane-mode testing](docs/validation.md#required-physical-checks) remains open.
+Offline Reversi for iPhone and Mac, built with Swift 6 and SwiftUI. Invite a nearby player or play a small local opponent. Everything needed to play ships in the app. There are no accounts, servers, model downloads or third-party dependencies.
 
-For a solo game, the optional opponent uses a small Rust search. It works offline from first launch. There are no model weights, accounts, servers or asset downloads. A human match never starts an AI search.
-
-The default build uses NSH. To try the [SwiftUI comparison build](docs/swiftui.md) alongside it on an Apple silicon Mac, run `AEROBOARD_UI=swiftui PROFILE=release scripts/apple.sh mac run`. The apps have separate saves and share the Rust game and networking implementation. The physical results above cover NSH.
+**Update both devices together.** Version 0.2 reads the original app’s version 1 games, including the signed history and pairing keys. Its Apple TLS handshake uses protocol 2. Earlier builds cannot join a version 2 session. Read the [migration notes](#existing-games) before downgrading. See [validation](docs/validation.md) for the limits of the current physical-device evidence.
 
 ## Play
 
-- For **Nearby**, turn on Wi-Fi, open Nearby on both devices and allow Local Network if prompted. Pick the name on the other screen. Compare all 12 verification characters in person before accepting on both devices. Cancel if any differ. The inviter starts as Black.
-- To practice alone, choose Easy, Medium or Hard and tap **Play AI**. You start as Black.
-- Tap a gold ring to place a disc. A dot marks the last move. Forced passes are automatic. The higher disc count wins when both players are out of moves.
-- On Mac, click a target or use the arrow keys and Return. Return without a selection plays the first legal move. Escape goes back. Command-N starts an AI game. Command-R restarts an AI game or requests a rematch at game end. Rematches switch colors.
-- Each move is saved automatically. **Resume** lists games with the newest first. If interrupted, open the same short game ID on both devices. If automatic recovery has stopped, tap **Reconnect**. **Continue vs AI** creates a separate Medium game after confirmation. The shared game stays intact. Reading an agreed final score is offline.
+- Choose **Nearby** on both devices, turn on Wi-Fi and grant Local Network access. Invite the temporary name shown on the other screen. Compare all 12 characters in person and confirm on both screens. Decline if any differ. The inviter takes Black.
+- Choose **Play AI** for a solo game. Easy, Medium and Hard use deterministic search bounded to 128, 4,000 and 40,000 nodes respectively. Solo play never starts discovery.
+- Tap or click a gold ring. A move must bracket opposing discs. All bracketed lines flip, passes are automatic and the game ends when neither side can move. On Mac use the arrows and Return, Escape to go back and ⌘R to restart or rematch. Starting a rematch swaps colors.
+- Open **Resume** to continue. After a disconnect keep the same game open on both devices. If recovery times out, choose **Reconnect**. **Continue vs AI** creates a separate Medium game. It cannot alter the human match.
 
 ## Build and launch
 
-Use an Apple silicon Mac with a current stable Rust toolchain, the full Xcode selected and the desired simulator runtime installed. The tested versions are in [validation](docs/validation.md). Cargo.lock pins the dependency graph. The first build needs the crates and SDKs. The app bundles its runtime resources.
+Use a Mac with full Xcode, Swift 6 and the desired iOS runtime. The deployment targets are iOS 17 and macOS 14. The tested host is an Apple silicon Mac. Open [AeroBoard.xcodeproj](AeroBoard.xcodeproj), select **AeroBoard**, choose a Mac or iPhone destination and run. Use the same scheme’s Test action on Mac for core tests. The **UITests** scheme is driven by the scripts below.
 
 ```sh
-rustup target add aarch64-apple-ios-sim aarch64-apple-ios
 scripts/apple.sh mac run
 xcrun simctl list devices available
-# Set SIM_ID to the intended iPhone simulator UDID.
 SIM_ID="$SIM_ID" scripts/apple.sh sim run
 scripts/apple.sh device
 ```
 
-Omit `run` to build only. For an optimized build set `PROFILE=release`. The script stages a standalone `AeroBoard.app` under `target/apple/{mac,sim,device}/{debug,release}` using the selected target and profile. It uses ad hoc signing on Mac and Simulator. Set `MAC_SIGN_IDENTITY` to an installed certificate name for a stable Mac identity. The builds target macOS 14+ and iPhone portrait on iOS 17+. See the test log for the OS versions exercised here.
+Set `SIM_ID` to the intended simulator UDID. Omit `run` to build only. The default is Debug. Use `PROFILE=release` for optimized builds. Apps are written to `.build/apple/<platform>/<profile>/AeroBoard.app`. An unsigned iPhone build goes to `.build/apple/unsigned/device/<profile>/AeroBoard.app` and cannot be installed. The Mac script defaults to ad hoc signing. Set `MAC_SIGN_IDENTITY` to a local Apple Development identity for a signed build.
 
-### Install on a physical iPhone
+## Install on a physical iPhone
 
-Sign in to your developer team in Xcode. Connect the unlocked iPhone with a data cable, allow the accessory on Mac and trust the computer on iPhone. If necessary, enable Developer Mode under Settings → Privacy & Security on the phone, restart and confirm. Keep internet access for provisioning and the first launch.
+Connect and unlock the phone, trust the Mac, enable Developer Mode if required and select your team in Xcode. The primary bundle ID is `org.minifish.aeroboard`. Use an identifier covered by your team. Keeping the original identifier and team preserves the upgrade path. Xcode can sign and run directly.
 
-For automatic development signing, set `TEAM_ID` to the team ID and `PHONE_UDID` to the intended phone's **hardwareProperties.udid** from the last column. The signing step lets Xcode register that device with the team, obtain an Apple Development certificate if needed and create or refresh the profile for `org.minifish.aeroboard`. Use only a phone you want registered.
-
-```sh
-xcrun devicectl list devices --columns hardwareProperties.udid
-IOS_TEAM="$TEAM_ID" DEVICE_ID="$PHONE_UDID" PROFILE=release scripts/apple.sh device run
-```
-
-Omit `run` to sign without installing. The small [Xcode target](apple/Device.xcodeproj/project.pbxproj) packages the Cargo executable, the same iOS manifest and local icons. Its Debug configuration selects development signing even when the Rust binary is optimized. No upload to App Store Connect is involved.
-
-For manual signing, use an existing Apple Development identity and a matching development profile covering the app and device. Set `PROFILE_PATH` to its absolute path and leave `IOS_TEAM` unset.
+For command-line automatic provisioning set your team and the device hardware UDID. This option allows Xcode to contact Apple and register the device. For a fully local build use the second command with a valid development profile covering the app and phone and a matching signing identity from the login keychain. Choose only one signing method.
 
 ```sh
-security find-identity -v -p codesigning
-IOS_SIGN_IDENTITY="$IDENTITY" IOS_PROFILE="$PROFILE_PATH" DEVICE_ID="$PHONE_UDID" scripts/apple.sh device run
+PROFILE=release IOS_TEAM="$TEAM_ID" DEVICE_ID="$PHONE_UDID" scripts/apple.sh device run
+
+PROFILE=release IOS_SIGN_IDENTITY="$IDENTITY" IOS_PROFILE="$PROFILE_PATH" \
+  DEVICE_ID="$PHONE_UDID" scripts/apple.sh device run
 ```
 
-Keep credentials, profiles and device IDs out of Git. Without signing inputs the device command only cross-compiles and packages. Disconnect the cable before [checking Nearby on hardware](docs/validation.md#required-physical-checks).
+Signing is a development step. The app does not need internet access to start a match. Keep certificates, private keys, provisioning profiles and device identifiers outside the repository.
+
+## Existing games
+
+The primary app uses `Library/Application Support/org.minifish.aeroboard/Matches` inside its home directory. Opening the library verifies existing games without rewriting them. The next accepted change upgrades that game to format 2. Older builds cannot read converted saves. Keep the original files if a downgrade is planned. Never transfer the private pairing file to another player. Invalid saves stay untouched.
+
+The earlier comparison app used its own identifier ending in `.swiftui` and its own container. The main app leaves it alone. There is one shipping target now. See [Nearby and saved matches](docs/nearby.md) for the wire format, key handling, checksums and recovery rules.
 
 ## Verification
 
+Formatting, building and the default tests work offline. Local network checks require explicit opt-in. The Mac UI test uses the keyboard and pointer and may prompt for XCTest permission. The offline option starts that process under a network-denying sandbox. The UI tests install a separate debug build ending in `.testing` and use a fresh save directory per test.
+
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-
-# Native UI tests. Use a dedicated simulator with no important data.
-SIM_ID="$SIM_ID" scripts/test-ios.sh
-scripts/test-mac.sh
+xcrun swift-format lint --strict -r Sources Tests apple/UITests.swift Package.swift
+swift build -j 2 -Xswiftc -warnings-as-errors
+swift test -j 2
+AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests
 scripts/test-mac.sh offline
-
-# Opt-in network tests on macOS. These start Bonjour.
-cargo run --locked --example probe
-cargo test --locked --lib idle_session_and_path_changes -- --ignored --nocapture
-cargo test --locked --test apple_peer -- --ignored --nocapture --test-threads=1
-SIM_ID="$SIM_ID" scripts/test-ios.sh nearby
 ```
 
-The test scripts build debug apps and use fresh save directories. The Mac test brings its window to the foreground and sends clicks and keys. Its optional `offline` mode runs that app under a network-denying profile on Macs with `sandbox-exec`. The simulator test records screenshots. Its Nearby run pairs the iPhone UI with a Mac game worker. Both match the visible codes before confirming. Leave the chosen test session undisturbed. No physical device is exercised by these commands.
+Use a dedicated simulator for the iOS checks. Set `SIM_ID` to an existing test simulator or create one once with the command below. The example uses the iOS 27.2 runtime. Use `xcrun simctl list runtimes` to find a different installed runtime. The Nearby suite runs a second player on the Mac and checks both saved histories.
+
+```sh
+SIM_ID="$(xcrun simctl create 'AeroBoard Swift Test' \
+  com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation \
+  com.apple.CoreSimulator.SimRuntime.iOS-27-2)"
+SIM_ID="$SIM_ID" scripts/test-ios.sh
+SIM_ID="$SIM_ID" scripts/test-ios.sh nearby
+xcrun simctl shutdown "$SIM_ID"
+```
+
+For a read-only compatibility check on a nonempty library, set `AEROBOARD_VERIFY_LIBRARY` to its Matches directory and run `swift test -j 2 --filter testExistingLibraryReadOnly`. The opt-in test reports counts. It never writes a game.
 
 ## Code map
 
-| Area | Implementation |
-|---|---|
-| Rules and AI | [Bitboards and checked actions](src/rules.rs), [bounded negamax](src/ai.rs). Easy uses depth 1 and 128 nodes, Medium 3 and 4,000, Hard 6 and 40,000. A completed iteration always wins over a partial one. |
-| Games and saves | [Versioned replay and signed actions](src/game.rs), [atomic per-match files](src/store.rs). Keep save files private. Shared saves contain the local pairing key. |
-| Nearby | [TLS verification](src/pairing.rs), [framing](src/framing.rs), [session protocol](src/protocol.rs), [Apple network adapter](src/nearby/). The [trust and recovery notes](docs/nearby.md) specify the canonical digest and limitations. |
-| Application | [Game worker](src/app.rs), [NSH screens](src/ui.rs) and optional [SwiftUI screens](apple/SwiftUI/) with a [local Rust bridge](src/swiftui.rs). The [icon](apple/AppIcon.svg) is bundled as a local PNG asset. |
+| Location | Responsibility |
+| --- | --- |
+| [Sources/AeroBoard](Sources/AeroBoard) | SwiftUI views, main-actor observation, accessibility and input |
+| [Reversi](Sources/AeroBoardCore/Reversi.swift) and [Search](Sources/AeroBoardCore/Search.swift) | Bitboards, legal moves and bounded negamax |
+| [Engine](Sources/AeroBoardCore/Engine.swift) and [Screen](Sources/AeroBoardCore/Screen.swift) | Typed commands, game lifecycle and immutable snapshots |
+| [Match](Sources/AeroBoardCore/Match.swift) and [Store](Sources/AeroBoardCore/Store.swift) | Signed histories, replay, atomic saves and migration |
+| [Identity](Sources/AeroBoardCore/Identity.swift), [Radio](Sources/AeroBoardCore/Radio.swift) and [Protocol](Sources/AeroBoardCore/Protocol.swift) | Apple TLS, Bonjour, invitations, receipts and recovery |
+| [Core tests](Tests/AeroBoardCoreTests) and [UI tests](apple/UITests.swift) | Rules, AI, storage, failures, paired clients and real controls |
+| [Artwork](docs/artwork.md) | Bundled landscape and attribution |
 
-One Rust package keeps the engine, AI, wire protocol and persistence portable. Apple-only modules contain the radio, app worker and native UI. The default iPhone and Mac entry points use `AppSource::Rust` in NSH 0.10.0, with NSH default features off. The crate metadata records revision `292a3489fbffc1002c8f6b70df44212d704f5316`. NSH supplies the UIKit scene delegate and AppKit host. The optional build uses a SwiftUI scene and omits NSH. There is no embedded browser or JavaScript runtime.
-
-The checked-in icon is ready to build. After changing the SVG, regenerate its 1024 px PNG with `rsvg-convert apple/AppIcon.svg --output=apple/Assets.xcassets/AppIcon.appiconset/AppIcon.png`.
-
-The travel palette and framed board draw on the AeroRoute design reference. AeroRoute remains a separate future game. This build implements only Reversi.
+AeroRoute remains a future design reference. Reversi is the only game in this project.

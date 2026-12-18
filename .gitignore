@@ -6,3 +6,7 @@
 *.cer
 *.xcuserstate
 xcuserdata/
+
+/.build/
+/.swiftpm/
+/DerivedData/

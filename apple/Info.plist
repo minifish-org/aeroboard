@@ -3,16 +3,22 @@
 <plist version="1.0">
 <dict>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleIdentifier</key><string>org.minifish.aeroboard</string>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleExecutable</key><string>AeroBoard</string>
     <key>CFBundleDisplayName</key><string>AeroBoard</string>
     <key>CFBundleName</key><string>AeroBoard</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+    <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Find and invite a nearby player for Reversi over local Wi-Fi. Play AI works without this permission.</string>
     <key>NSBonjourServices</key>
     <array><string>_aeroboard._tcp</string></array>
+    <key>UILaunchScreen</key><dict/>
+    <key>UIApplicationSceneManifest</key>
+    <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+    <key>UISupportedInterfaceOrientations</key>
+    <array><string>UIInterfaceOrientationPortrait</string></array>
+    <key>LSApplicationCategoryType</key><string>public.app-category.board-games</string>
 </dict>
 </plist>
