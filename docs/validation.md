@@ -8,10 +8,23 @@
 
 Both Release builds of `org.minifish.aeroboard` passed strict code-signature checks with the existing development team. The sum of file sizes inside the signed app bundles was 4,504,575 bytes for iPhone (arm64) and 7,759,246 bytes for Mac (arm64 and x86_64).
 
-- At 17:01 the iPhone 16 Pro on iOS 27.2.1 accepted the in-place upgrade from 0.2.0 (2). CoreDevice listed 0.3.0 (3) afterwards. The existing E82D game still matched the Mac’s full match ID. Its filename, size and modification time were unchanged. The phone’s private save stayed on the device. A launch request while locked returned CoreDevice error 10002. Open AeroBoard after unlocking to check the new UI.
+- At 17:01 the iPhone 16 Pro on iOS 27.2.1 accepted the in-place upgrade from 0.2.0 (2). CoreDevice listed 0.3.0 (3) afterwards. The existing E82D game still matched the Mac’s full match ID. Its filename, size and modification time were unchanged. The phone’s private save stayed on the device. A launch request while locked returned CoreDevice error 10002. The player later opened the app on the phone and played the match below.
 - At 17:02 the signed Mac app was installed at `~/Applications/AeroBoard.app`. The three existing saves were byte-for-byte unchanged. On launch, Resume listed E82D at move 42, Black 30 and White 12, plus both completed AI games. The Fleet Duel home screen offered Nearby, Resume and rules without an AI option.
 
-These are installation and save checks. The physical devices have not yet completed a Fleet Duel under controlled radio settings.
+### Physical Fleet Duel between iPhone and Mac
+
+At 17:12 the iPhone 16 Pro (iOS 27.2.1) invited the M4 MacBook Air (macOS 27.2.1). The player used the phone and Codex operated the installed Mac app through its regular controls. Both sides compared all 12 characters before accepting. The Mac shuffled and locked its ships, the phone fired first at A2 and the Mac responded at C3. The Mac sank the Flagship at E3, the Scout at F6 and the Cutter at A1.
+
+At 17:16 both players confirmed the same result for game `0C3E`. The Mac still displayed Connected after the final shot and required no manual reconnection.
+
+| Screen | Own hits | Opponent hits | Shots | Displayed digest |
+| --- | ---: | ---: | ---: | --- |
+| iPhone, reported by the player | 7 | 9 | 26 | `787C72` |
+| Mac, observed in the app | 9 | 7 | 26 | `787C72` |
+
+The Mac saved the game at 17:16:12 (17,926 bytes). The [read-only library check](../README.md#verification) then replayed all four Mac games, including both signed matches, with zero failures. The phone’s final result was confirmed on screen only.
+
+Local Network access worked on both devices. Wi-Fi association, Bluetooth, cellular, airplane mode and the actual network path were not recorded. The elapsed time includes the players’ decisions and UI operation. This run verifies a complete physical match. Router-free play, deliberate interruption and recovery still need controlled tests.
 
 ### Two-player tests
 
