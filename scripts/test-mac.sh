@@ -7,10 +7,18 @@ app="$PWD/.build/apple/ui/mac/debug/AeroBoard.app"
 options=(-jobs 2 -project AeroBoard.xcodeproj -scheme UITests -sdk macosx
     -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO
     -collect-test-diagnostics never -derivedDataPath .build/apple/MacUITests)
-if [[ "${1:-}" == fleet ]]; then
+if [[ "${1:-}" == fleet || "${1:-}" == route ]]; then
+    peer_test=testFleetDesktopAgainstPeer
+    if [[ "$1" == route ]]; then peer_test=testRouteDesktopAgainstGroup; fi
     xcodebuild build-for-testing -quiet "${options[@]}"
-    AEROBOARD_DESKTOP_TEST=1 swift test -j 2 --filter PeerUITests/testFleetDesktopAgainstPeer
+    AEROBOARD_DESKTOP_TEST=1 swift test -j 2 --filter "PeerUITests/$peer_test"
     exit
+fi
+test_name=testDesktop
+if [[ "${1:-}" == route-local ]]; then
+    test_name=testRouteLocal
+    shift
+    set -- offline "$@"
 fi
 if [[ "${1:-}" == offline ]]; then
     shift
@@ -29,4 +37,4 @@ if [[ "${1:-}" == offline ]]; then
     export TEST_RUNNER_AEROBOARD_OFFLINE_PID="$pid"
     echo "Started network-denied AeroBoard process $pid"
 fi
-xcodebuild test "${options[@]}" -only-testing:UITests/UITests/testDesktop "$@"
+xcodebuild test "${options[@]}" -only-testing:UITests/UITests/"$test_name" "$@"

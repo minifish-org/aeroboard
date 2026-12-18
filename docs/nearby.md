@@ -1,6 +1,6 @@
 # Nearby and saved matches
 
-Reversi requires AeroBoard 0.2 or later on both devices. Fleet Duel requires 0.3 or later. Both use protocol 2 over the same Apple transport. The earlier app used a different TLS handshake. Its version 1 advertisements are deliberately invisible to this version. Upgrade **both** apps to resume an old match. The Reversi rules, move digests and Ed25519 identities retain their original meaning.
+Reversi requires AeroBoard 0.2 or later on both devices. Fleet Duel requires 0.3 or later. AeroRoute requires 0.5 or later on all devices. All three use protocol 2 over the same Apple transport. The earlier app used a different TLS handshake. Its version 1 advertisements are deliberately invisible to this version. Upgrade **both** apps to resume an old match. The Reversi rules, move digests and Ed25519 identities retain their original meaning.
 
 ## Scope and lifetime
 
@@ -16,11 +16,11 @@ Network callbacks use weak owners and a unique link ID on the game queue. Closin
 
 [Identity.swift](../Sources/AeroBoardCore/Identity.swift) creates a temporary P-256 key and a short-lived self-signed certificate in memory. A small fixed X.509 encoder packages CryptoKit's public key and signature for Security.framework. Network.framework provides mutually authenticated TLS 1.3 over TCP. Session tickets and TLS resumption are disabled. Device development signing and game identities are independent.
 
-1. A service name contains a mode prefix (`p2-` and `r2-` for Reversi discovery and recovery, `f2-` and `d2-` for Fleet Duel), 32 lowercase hex characters for the first 16 bytes of SHA-256 of the certificate DER, and 28 for the first 14 bytes of SHA-256 of the ASCII prefix, the 16 certificate bytes and the Ed25519 public key concatenated in that order. Fleet Duel recovery also appends the original 16-byte match ID to the hashed input to distinguish rematches with the same opponent. The complete label is 63 ASCII bytes. No personal name, match ID or stable raw public key is advertised.
+1. A service name contains a mode prefix (`p2-` and `r2-` for Reversi discovery and recovery, `f2-` and `d2-` for Fleet Duel, `a2-` and `g2-` for AeroRoute), 32 lowercase hex characters for the first 16 bytes of SHA-256 of the certificate DER, and 28 for the first 14 bytes of SHA-256 of the ASCII prefix, the 16 certificate bytes and the Ed25519 public key concatenated in that order. Fleet Duel recovery also appends the original 16-byte match ID to the hashed input to distinguish rematches with the same opponent. The complete label is 63 ASCII bytes. No personal name, match ID or stable raw public key is advertised.
 2. The dialer pins the advertised certificate fingerprint. The listener requires exactly one matching discovered peer, restricted to any pending selection. Each verification callback rejects a missing, ambiguous or mismatched leaf. The temporary certificate supplies a public key for this handshake. No public CA or trust-on-first-use database is involved.
 3. The first encrypted message proves possession of the advertised Ed25519 identity. Its signature covers UTF-8 `AeroBoard/Proof/v2` followed by a zero byte, the sender's full service name and the 32-byte [TLS channel binding](https://www.rfc-editor.org/rfc/rfc9266.html) from `EXPORTER-Channel-Binding`. Both endpoints check the commitment and signature. Reconnect also requires the exact opponent key pinned in the save, before sharing history. A replay on a different channel fails.
-4. Bonjour is unauthenticated. For a new match both people compare **all 12 hex characters** in person. These are the first six bytes of a separate 32-byte TLS export labeled `EXPORTER-AeroBoard-Verification-v2`. The app checks the current code when accepting a tap. Both people must explicitly confirm the same proposed initial position before the app creates a save. Decline or cancel on any mismatch. The short name and the board checksum cannot authenticate an opponent.
-5. A rematch reuses the authenticated identities, switches first player and generates a new match ID. If both request it simultaneously, the previous first player's proposal wins. The original result remains in the library.
+4. Bonjour is unauthenticated. For a new match both people compare **all 12 hex characters** in person. These are the first six bytes of a separate 32-byte TLS export labeled `EXPORTER-AeroBoard-Verification-v2`. The app checks the current code when accepting a tap. Both people explicitly confirm the pairing. In a duel this also confirms the proposed initial position. Decline or cancel on any mismatch. The short name and the board checksum cannot authenticate an opponent.
+5. In a duel, a rematch reuses the authenticated identities, switches first player and generates a new match ID. If both request it simultaneously, the previous first player's proposal wins. The original result remains in the library.
 
 ## Framing and recovery
 
@@ -28,6 +28,9 @@ Every frame starts with a four-byte unsigned big-endian JSON byte count, from 1 
 
 - A connection has 12 seconds to authenticate. Partial frames expire after 10 seconds. An invitation expires after 90 seconds. Recovery discovery lasts up to 45 seconds. Early failed dials keep the same advertisement while asynchronous discovery catches up.
 - While connected, a one-second timer sends a probe after at least 0.5 seconds without incoming traffic. A pending signed action is retried once after one second. Four seconds without its receipt, five silent seconds, or a path still unavailable for 250 ms on a timer check triggers reconnection. Ordinary moves and heartbeats do not redraw the board continuously.
+
+The following rules apply to Reversi and Fleet Duel.
+
 - The inviter plays first. The offer includes a match ID, rules version and ordered public keys. Reversi also sends its initial board. The receiver checks both roles and keys. Both endpoints wait for matching `ready` stamps.
 - Each action carries the player, game-specific order, Ed25519 signature over the resulting digest and the resulting stamp. A stamp contains the 16-byte match ID, sequence number and digest. The receiver validates the exact turn, legality, signature, sequence and digest and atomically saves before acknowledging. Matching retransmissions return the original receipt. A signed reply also confirms the exact prefix if a separate receipt was lost.
 - Peers exchange signed action logs and the head and confirmed stamps. Replay checks every action, signature and checkpoint. At most the last local action may be unconfirmed. Both logs must share their entire shorter prefix. Each endpoint retains its longer valid history or appends a verified suffix. Only matching ready stamps release input. Disagreement preserves the local save. A peer cannot submit a replacement board.
@@ -63,7 +66,34 @@ A1 is bit 0, H1 bit 7 and H8 bit 63. Black is byte 0, White byte 1. All integers
 
 Two seals, at most 71 shots and replies and two final disclosures give a maximum of 146 actions. A [full-length test](../Tests/AeroBoardCoreTests/FleetTests.swift) checks both frame and save limits.
 
+## AeroRoute groups
+
+For two through four players, [RouteRoom](../Sources/AeroBoardCore/RouteRoom.swift) owns one existing Radio per invitation. The first inviter keeps up to three verified links. Other devices have one link to that player. The inviter relays signed orders between players. Each device independently calculates the outcome. There is no permanent host, account, external server or leader election.
+
+Discovery uses `a2-`. After each successful pairing the inviter can browse again with a fresh certificate and the same per-group signing key. Every pair compares the standard 12-character channel code. Invited players rely on the inviter to verify the other invitees. The lobby shows seat numbers, the group size and six hex characters of the proposed setup digest. Compare this group label before starting. It helps catch different rosters. Only the pairwise code authenticates a new link. An invitation ending in the lobby can change the proposed group and its identifier. Starting fixes the ordered keys and stops all discovery. Check the displayed number of airlines before starting. An interruption before everyone has a save may require forming a new group.
+
+Each round has two phases.
+
+1. Locking an order atomically saves its 16-byte random salt, actions and signed SHA-256 commitment. A player can lock zero to two actions within the two-point budget. Drafts stay in the view until locked. Only signed commitments travel while any seat is missing.
+2. After every seat has committed, each device opens its own commitment and persists the public version. An opening has to match the commitment and pass the airline rules for the previous settled round. The app rejects early reveals. Once all openings verify, every replica settles passengers, transfers, cash and assets in the [specified order](aeroroute.md). Same-device games skip keys and network commitments. Their ordered handoff uses the same validation and settlement.
+
+A history holds up to 15 rows of at most four seat entries. The relay distributes the union of the signed rows. A receiver reconstructs the whole remote history and validates its head before merging. Only empty seats, unopened commitments or a missing suffix can advance. Older packets cannot remove entries. Conflicting entries stop play. A history also acknowledges that exact head. Explicit receipts are sent after saving. The sender retries a pending history once using the same timer as the two-player games. The relay releases a settled position when every seat is connected and has acknowledged the same history. Players can draft independently while other commitments arrive. Only confirmed final results allow a rematch. Everyone must vote yes, with a new match ID and a one-seat rotation.
+
+An interruption freezes group input. The affected pair browses `g2-` with both the original 16-byte match ID and the guest's 32-byte public key appended to the hash input for the service label. Both endpoints require the original peer key. Other functioning links can stay open. A returning first inviter recovers all missing links. There is no substitute seat or host migration. Losing a device or its private opening permanently can make a game impossible to complete. If recovery times out, reopen the same saved game everywhere and tap **Reconnect** on paused devices. A player can interrupt delivery or withhold an opening. The protocol provides agreement checks for a local group, without guaranteeing availability against a hostile participant.
+
+### AeroRoute rules 1 digest
+
+All domain strings below are UTF-8 without a terminator. Indices start at zero. Numbers occupy one unsigned byte unless specified. SHA-256 always yields 32 bytes. Signatures use Ed25519.
+
+- The starting digest hashes `AeroBoard/AeroRoute`, rules, count, rotation, 16-byte game ID and ordered public keys. Local games have no public keys.
+- A plan hashes `AeroRoute/plan/1`, the salt (empty locally) and the ordered actions. Tags 0 through 5 mean open, buy, add, move, close and hub. Open, add and close include a route index. Move includes the source and destination with 255 meaning reserve. Hub includes the city index. Buy has no argument. Map and city order are in [AeroRoute.swift](../Sources/AeroBoardCore/AeroRoute.swift).
+- A signature covers `AeroRoute/order/1`, the previous settled digest, the completed round count, the seat and the plan commitment. Reusing a signature in a different seat, round, roster or game fails verification.
+- Each row starts with the previous digest, then seat order. An empty entry contributes 0. A sealed entry contributes 1 and its commitment. An opened entry contributes 2 and its commitment. For a settled row append each company's headquarters, total planes, 16 per-link plane counts, 12 airport flags (0 absent, 1 present, 2 hub), cash and 16 cumulative per-link profits. Cash and profits are signed big-endian 32-bit values. Hash this entire row input.
+- The public head uses the game ID, the sum of entry progress values over all rows and the latest row digest. The playable position uses the completed round count and the latest settled digest. A draft's input token binds that position and the player. A changing partial row cannot invalidate another airline's draft.
+
 ## Disk format
+
+Format 4 stores AeroRoute's initial roster, public rows and head, final agreement flag, local key and any outstanding private plan. Loading verifies the private opening and reconstructs the board from the entire log. No peer can request an archive or its secret. The same 64 KiB limit and sorted JSON checksum apply.
 
 Same-device Reversi uses format 2 with the `sameDevice` opponent. The stored color belongs to Player 1. Both players use the same action validation, including automatic passes. These games have no peer keys, signatures, search level or confirmation exchange. They cannot be used to start a network session. Rematches create a fresh ID and exchange the colors after a completed game.
 

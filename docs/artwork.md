@@ -33,3 +33,16 @@ Constraints: No words or letters anywhere, no numbers, no emblem, no border, no 
 ```
 
 </details>
+
+## AeroRoute
+
+The built-in imagegen tool produced the original [Airways illustration](../apple/Airways.jpg), packaged as a 1536 × 1024 JPEG. SwiftUI draws the title and the interactive map separately.
+
+<details>
+<summary>Generation prompt</summary>
+
+```text
+Create an original, full-bleed, horizontal 3:2 illustration for the cover of a family airline strategy game. No lettering, no borders. Midcentury travel poster gouache, hand-painted lithograph on lightly grainy paper, crisp large shapes, luminous turquoise and petrol blue with warm orange and buttery cream. A handsome ivory classic twin-engine passenger airliner with a dark teal window stripe, orange tail and orange wingtips banks gently up and right, seen from slightly above in front three-quarter view. Accurate proportional wings, two engines, tiny porthole windows, no logos. The plane is the star, spanning the middle 58% of the width and centered about 42% down the image so it still reads when cropped to a wide phone banner. A graceful thin curved ivory contrail leads from the left. Behind it a coral orange sun disc and sculpted cream tropical cumulus in a turquoise sky. Far below, a layered blue-green East Asian coastal panorama with a tiny harbor city and curving bay, receding islands and hazy peaks. Deep cool teal water and dark island silhouettes across the lower quarter, especially lower left, calm and uncluttered for a title the app will draw later. Bright optimistic sense of adventure. Clean artwork only. No text, logos, frames, watermarks, UI or typography.
+```
+
+</details>

@@ -7,12 +7,16 @@ struct NearbyPage: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Header(title: game.screen.kind == .fleet ? "Fleet Duel" : "Nearby")
+            Header(title: game.screen.kind == .reversi ? "Nearby" : game.screen.kind.rawValue)
             ScrollView {
                 VStack(spacing: 18) {
                     if !note.isEmpty { Notice(text: note) }
                     switch lobby.state {
-                    case .browsing: players
+                    case .browsing:
+                        if let room = game.screen.route, room.count > 1 { party(room) }
+                        if lobby.name != nil { players }
+                    case .connected:
+                        if let room = game.screen.route { party(room) }
                     case .contacting:
                         Text("Contacting \(lobby.name ?? "player")…").font(.display(24))
                         cancel
@@ -32,6 +36,39 @@ struct NearbyPage: View {
         }
         .padding(16)
         .frame(maxWidth: 520)
+    }
+
+    private func party(_ room: RouteScreen) -> some View {
+        VStack(spacing: 14) {
+            Text("\(room.count) of 4 airlines").font(.display(24))
+                .accessibilityIdentifier("Route roster")
+            HStack(spacing: 8) {
+                ForEach(0..<4) { seat in
+                    VStack(spacing: 5) {
+                        Image(systemName: seat < room.count ? "airplane" : "plus")
+                            .font(.label(19))
+                        Text(seat == room.seat ? "You" : "P\(seat + 1)").font(.label(14))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 62)
+                    .foregroundStyle(seat < room.count ? Color.card : Color.mutedInk)
+                    .background(seat < room.count ? Color.airline(seat) : Color.mint, in: .rect(cornerRadius: 14))
+                }
+            }
+            if room.canStart, let roster = room.roster {
+                ActionButton(title: "Start with \(room.count) players", symbol: "airplane.departure") {
+                    game.send(.depart(roster))
+                }
+            } else {
+                Text("Waiting for the group to start…").font(.label(16))
+            }
+            if let roster = room.roster {
+                Text("Group \(roster.hex.prefix(6).uppercased()) · You are P\(room.seat + 1)")
+                    .font(.label(14)).foregroundStyle(Color.mutedInk)
+            }
+        }
+        .padding(16)
+        .background(Color.card, in: .rect(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.edge) }
     }
 
     private var cancel: some View {
@@ -54,7 +91,9 @@ struct NearbyPage: View {
         .frame(maxWidth: .infinity)
         .background(Color.mint, in: .rect(cornerRadius: 21))
         Text(
-            "Open \(game.screen.kind.rawValue) and tap Nearby on both devices. Turn on Wi-Fi, allow Local Network access and choose the name on the other screen."
+            game.screen.kind == .route
+                ? "Open AeroRoute → Nearby on each device. Turn on Wi-Fi and allow Local Network access. One person invites the others, one at a time."
+                : "Open \(game.screen.kind.rawValue) and tap Nearby on both devices. Turn on Wi-Fi, allow Local Network access and choose the name on the other screen."
         )
         .font(.system(size: 16))
         .fixedSize(horizontal: false, vertical: true)

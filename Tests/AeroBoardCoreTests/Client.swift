@@ -56,10 +56,16 @@ final class Client {
             if let screen = inbox.current, predicate(screen) { return screen }
             guard inbox.condition.wait(until: deadline) else {
                 let last = inbox.current
-                let progress = last?.table?.sequence ?? last?.fleet?.position.seq ?? -1
+                let progress =
+                    last?.table?.sequence ?? last?.fleet?.position.seq ?? last?.route?.table?.position.seq ?? -1
+                let status = last?.nearby ?? last?.route?.nearby
+                let detail =
+                    last?.route.map {
+                        " P\($0.seat + 1)/\($0.count), \($0.note), waiting \($0.waiting), locks \($0.table?.locked ?? [])"
+                    } ?? ""
                 let description =
-                    "\(reason), last state \(last?.nearby?.state.rawValue ?? "offline") "
-                    + "at move \(progress), \(last?.note ?? "")"
+                    "\(reason), last state \(status?.state.rawValue ?? "offline") "
+                    + "at move \(progress), \(last?.note ?? "")\(detail)"
                 XCTFail(description, file: file, line: line)
                 throw GameError.timeout
             }

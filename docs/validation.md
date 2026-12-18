@@ -1,5 +1,59 @@
 # AeroBoard validation
 
+## AeroRoute 0.5.0 (5)
+
+18 December 2026, Singapore time. Development machine running macOS 27.2.1 (26B131), Xcode 27.2 (27B52) and Swift 6.4.2 on Apple silicon. The [original PDF](AeroRoute.pdf) supplies the route map and the example earnings. The [rules](aeroroute.md) specify the multi-airline economy and starting-office measurements.
+
+### Builds and compatibility
+
+The Mac, generic simulator and unsigned iOS debug builds succeeded, as did the Mac and unsigned iOS release builds. All five contained the three bundled covers, the shared Bonjour service, the new usage description and version 0.5.0 (5). The iOS builds target iOS 17 or later, device families 1 and 2, portrait on iPhone and all four orientations on iPad. The unsigned iOS release contained 7,370,224 bytes before signing or store processing. Both Mac builds and the generic simulator build passed `codesign --verify --deep --strict`. The Mac release included arm64 and x86_64. We unpacked the local ZIP, compared it byte-for-byte to the build and verified the ad hoc signature again. No test installed an update on a physical iOS device.
+
+Strict Swift formatting and the SwiftPM build with warnings treated as errors passed. The default run executed 46 of 62 tests. With `AEROBOARD_NETWORK_TESTS=1` and `AEROBOARD_VERIFY_LIBRARY` pointing at the existing Mac Matches directory, 57 ran with no failures. The read-only check verified four earlier records including two signed matches. All five remaining tests passed with the UI runners. Together the runs cover 62 distinct SwiftPM tests. We repeated the 57-test group on the final compiled test bundle and verified the same four existing saves again.
+
+### Airline rules and recovery
+
+- Six rules tests check two-action plans, airport ownership, all six actions, the page 4 profits, all 256 possible four-airline deployments on one route across demand 3 through 10, hub priority, available seats, ties and the round limit. The release-mode simulation ran 3,000 games for each group size. The policy is confined to tests.
+- Five history and local-engine cases cover locking before disclosure, verifying a missing suffix, idempotent and out-of-order updates, conflicting valid signatures, wrong identities and seats, bad openings, storage conflicts, damaged files and 15-round local games for every group size. The tests feed a full four-player signed game into the frame parser a byte at a time and verify the saved final result. One such history of 60 signed orders occupied 15,132 bytes including framing, within the 32 KiB payload limit.
+- Six independent-client network cases passed over actual Bonjour and TLS on this Mac. Two, three and four players completed 15 rounds with equal boards and digests at every settlement. Tests exercised refusal, crossed invitations, a guest leaving a full lobby and rejoining in a different seat, rejection of the old roster, guest suspension, an inviter restart with a sealed plan, unanimous and declined rematches and reverse-order restart of all four clients after two plans locked.
+- In the network suite the two-player game settled at $469 and $482 (digest `019F10`), the three-player game at $503, $397 and $489 (`3F9404`), and the four-player game at $318, $447, $419 and $437 (`5F4212`). The test compares full digests and boards. These six-character abbreviations are the values the players would see.
+- These runs can establish deterministic replay and agreement across separate engines and stores. All processes still share one physical Mac. No AeroRoute test has established discovery or recovery on a router-free physical group. See [physical group checks](#aeroroute-on-three-and-four-physical-devices).
+
+### AeroRoute interface
+
+The UI suites use the separate `.testing` app, a new save directory and the procedures in [Verification](../README.md#verification). Both simulators run iOS 27.2. Durations include XCTest gestures and waits. They do not measure network latency or family play time.
+
+- In **Same device**, three players shared one screen. We checked 12 city buttons and 16 markets, opened two routes, changed a draft, handed the game to P2, reopened that handoff through Resume, bought a plane, skipped P3's turn and inspected the standings. We also exercised hub upgrades, closing a link, moving a plane and Undo. The Mac test ran with network access denied.
+- In **Nearby**, the app invited three independent Swift clients, verified the three pairing codes and started with four airlines. After P1 locked the first plan, XCTest terminated the app. The three remaining players saw the disconnection. Opening the saved game restored the same four seats with only P1 locked. A second interruption during round three suspended P4 and froze submission until that guest returned. The three clients and UI app had to agree on every saved order, asset total and final digest, and rotate offices for the rematch. The app then joined a new group as P3 in Hong Kong. Its two aircraft carried six passengers from Shanghai to Hong Kong, earning $8 in the first round. One UI test initially lost its final signal when the runner cleaned up. The two test processes now confirm completion before removing their files.
+- First screenshots revealed cropped airport codes, a clipped Lock plan control on short windows and final scores below the fold. Short windows now reserve space for controls. The phone shows a compact ranking above the itemized accounts. The wide layout puts all four accounts beside the winning airline. Each group test checks that all four totals are in the window.
+- A cold iPad simulator boot took 41 s before app installation and additional time to start XCTest. The first landscape attachment caught the rotation animation. A later four-player run stopped in round four when XCTest reported a transient width of 460.37 pt after the orientation event. The test now waits for two stable readings at native size with the same minimum dimension check. It also verifies the position of the bottom airport and the lock button.
+- On Mac, two runs stopped on Home before the first invitation. The mid-height drag coincided with the scroll indicator on the right side of a 482 × 577 window and the window stayed narrow. The test now drags beside the title bar, verifies that the width changed and reports an early exit of the UI runner separately from a missing coordination file. No network timeout was changed.
+
+| App and hardware | Three people sharing a screen | Four-player Nearby test | Final digest |
+| --- | ---: | ---: | --- |
+| iPhone SE (3rd generation) simulator | 42.2 s | 100.2 s | `FFB746` |
+| 11-inch iPad Air (M4) simulator | 55.3 s | 124.1 s | `6E3CC4` |
+| M4 MacBook Air | 45.7 s | 111.6 s | `E76A03` |
+
+All three runs used the same plan sequence. The final assets in seat order were $365, $444, $446 and $456. The Kuala Lumpur airline won. A new group has fresh keys. Each match has its own ID and every locked Nearby plan has a fresh salt. Compare the digest across participants in the same game.
+
+For the iPad repeat we kept the installed test app, rebuilt the test runner with the `xcodebuild build-for-testing` step in [test-ios.sh](../scripts/test-ios.sh), and invoked the compiled SwiftPM test directly while the Mac tested Fleet Duel. This used the same test function without waiting on the SwiftPM build lock.
+
+```sh
+AEROBOARD_SIMULATOR_TEST=1 SIM_ID="$SIM_ID" xcrun xctest \
+    -XCTest AeroBoardCoreTests.PeerUITests/testRouteSimulatorAgainstGroup \
+    .build/debug/AeroBoardCoreTests.xctest
+```
+
+### Reversi and Fleet Duel regression checks
+
+On the iPhone SE simulator, the three offline tests passed in 111.9 s. Nearby Reversi finished with Black 19 and White 45 after 62 actions. The same position at move two survived a background interruption and two terminations. Recovery after activation or selecting the save took 1.51 s, 1.87 s and 1.31 s. The peer test took 96.7 s. Fleet Duel verified identical records on the two clients after 21 shots in 99.0 s.
+
+The three offline iPad Reversi tests passed in 194.2 s. During shared play the test rotated through all four orientations, reopened the game on White’s turn, completed the board and started a rematch. The iPad Nearby test passed in 108.4 s. It recovered after activation or selecting the save in 2.03 s, 1.96 s and 1.30 s. Both players agreed on Black 19 and White 45 after 62 actions.
+
+The network-denied Mac Reversi test passed in 83.6 s. It included offline computer play and a shared board with pointer and keyboard input. The Mac Fleet Duel test passed in 89.6 s. It verified both signed histories after 21 shots.
+
+On the iPad simulator, Fleet Duel passed in 107.1 s. Both charts were visible in landscape. Rotating to portrait kept the F2 target. The game resumed from disk after four shots. The clients verified matching records after 21 shots, with the iPad winning 9–2. Both temporary simulators were shut down and deleted after the checks.
+
 ## iPad and same-device Reversi 0.4.0 (4)
 
 18 December 2026, Singapore time. The Mac, simulator and unsigned device debug builds succeeded. All iOS products declare device families 1 and 2. The processed plist keeps iPhone in portrait and lists all four iPad orientations. The 0.3.0 baseline had only family 1 and opened in an iPhone compatibility window on the 11-inch iPad Air simulator.
@@ -157,7 +211,16 @@ The following measurements are from 17–18 December on the same M4 Mac and an i
 
 ## Physical checks still required
 
-Use the [installation procedure](../README.md#install-on-a-physical-iphone-or-ipad) to put the current build on both devices. Keep the same signing team for upgrades and use dedicated test devices for clean installs. Never remove an installation containing someone’s games.
+Use the [installation procedure](../README.md#install-on-a-physical-iphone-or-ipad) to put the current build on all participating devices. Keep the same signing team for upgrades and use dedicated test devices for clean installs. Never remove an installation containing someone’s games.
+
+### AeroRoute on three and four physical devices
+
+- Use 0.5 or a compatible later build on every device. Log model, OS, build, Local Network permission, Bluetooth, airplane mode, Wi-Fi association and whether a cable, hotspot, LAN or internet connection is present. Record each invitation, recovery time and unexpected disconnect. Do not record live pairing codes or private saves.
+- First try **Same device** with all radios off. Choose three players, open SIN–BKK, add a plane and lock. Hand off to P2 and check that the previous orders cannot be read. Force quit before P3 plans, then use **Resume** to finish the round. Check the map and bottom controls in portrait, landscape and a narrow window. Check VoiceOver, touch, large text and Reduce Motion.
+- Repeat **Nearby** with two, three and four devices. Include a group of iPhones and a mixed iPhone, iPad and Mac group. Where permitted, put iOS devices in airplane mode and then enable Wi-Fi without joining a network. Use no router, internet, hotspot or cable for the direct test. Disconnect the Mac from any LAN while keeping Wi-Fi enabled. Verify actual association on each device before recording router-free evidence.
+- Have one player invite each other player individually. Decline once, then compare every fresh 12-character code in person and accept only if equal. Check that the group number and seat count agree, and that each device shows a different seat. Start with all intended players present.
+- Lock a plan on one device while another is still drafting. Confirm that only readiness appears elsewhere. Take a guest to the background and check that the whole group pauses. Resume and verify the draft on the still-open device and the locked plan on the returning device. Terminate the first inviter, reopen the same saved game and check the other players recover. Leave the group idle for at least two minutes and record any unsolicited pause.
+- Finish round 15. Compare all asset totals, winner or tie and the six-character result digest. Decline one rematch, then have everyone accept the next. Check that offices rotate and the prior game stays in Resume. Capture actual play time and questions from first-time players, particularly the difference between available cash and total assets.
 
 ### iPad
 

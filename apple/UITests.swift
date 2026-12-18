@@ -53,15 +53,27 @@ final class UITests: XCTestCase {
 
         private func rotate(_ direction: UIDeviceOrientation) {
             XCUIDevice.shared.orientation = direction
-            // UIKit may announce an orientation before the accessibility tree
-            // publishes the new window bounds, especially after a cold resume.
+            // During rotation the accessibility frame can report the new
+            // orientation at a transient scale. Require the native size and
+            // two stable readings before checking the board or taking a shot.
             let deadline = Date(timeIntervalSinceNow: 5)
-            var frame = app.windows.firstMatch.frame
-            while (frame.width > frame.height) != direction.isLandscape && Date() < deadline {
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-                frame = app.windows.firstMatch.frame
+            let window = app.windows.firstMatch
+            var frame = window.frame
+            var stable = 0
+            while stable < 2 && Date() < deadline {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
+                let next = window.frame
+                if (next.width > next.height) == direction.isLandscape, min(next.width, next.height) > 550,
+                    next == frame
+                {
+                    stable += 1
+                } else {
+                    stable = 0
+                }
+                frame = next
             }
-            if (frame.width > frame.height) != direction.isLandscape { snapshot("After rotation") }
+            if stable < 2 { snapshot("After rotation") }
+            XCTAssertEqual(stable, 2, "iPad window did not settle at native size")
             XCTAssertEqual(frame.width > frame.height, direction.isLandscape, "Window bounds \(frame)")
             XCTAssertGreaterThan(min(frame.width, frame.height), 550, "Expected a native iPad window")
         }
@@ -77,23 +89,34 @@ final class UITests: XCTestCase {
 
     private func useWideLayout(_ wide: Bool) {
         #if os(macOS)
-            // A previous launch can leave either a narrow or a wide window.
-            // If one edge hits the screen, grow the rest from the other edge.
+            // A restored window may still be moving. Wait for each actual
+            // resize, try the opposite edge at the screen boundary, and
+            // allow a second attempt if the first drag just took focus.
             let window = app.windows.firstMatch
             let target = wide ? max(1040, window.frame.height + 80) : 478
-            for right in [true, false] {
-                let delta = target - window.frame.width
+            for right in [true, false, true, false] {
+                let before = window.frame.width
+                let delta = target - before
                 if abs(delta) < 8 { break }
-                let handle = window.coordinate(withNormalizedOffset: CGVector(dx: right ? 1 : 0, dy: 0.5))
-                    .withOffset(CGVector(dx: right ? -2 : 2, dy: 0))
+                app.activate()
+                // The right side of a short window contains the scroll
+                // indicator. Grab the edge beside the title bar instead.
+                let handle = window.coordinate(withNormalizedOffset: CGVector(dx: right ? 1 : 0, dy: 0))
+                    .withOffset(CGVector(dx: right ? -1 : 1, dy: 18))
                 let frame = NSScreen.screens.first { $0.frame.contains(handle.screenPoint) }?.visibleFrame
                 let room = frame.map { right ? $0.maxX - handle.screenPoint.x : handle.screenPoint.x - $0.minX }
                 let amount = min(delta, (room ?? .infinity) - 5)
                 if delta > 0 && amount < 8 { continue }
                 let destination = handle.withOffset(CGVector(dx: right ? amount : -amount, dy: 0))
                 handle.click(forDuration: 0.15, thenDragTo: destination)
+                let deadline = Date(timeIntervalSinceNow: 1)
+                while abs(window.frame.width - before) < 2 && Date() < deadline {
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.08))
+                }
             }
-            XCTAssertEqual(window.frame.width > window.frame.height, wide)
+            let frame = window.frame
+            if (frame.width > frame.height) != wide { snapshot("Window after resize") }
+            XCTAssertEqual(frame.width > frame.height, wide, "Window \(frame) after resizing toward \(target)")
         #else
             if isPad { rotate(wide ? .landscapeLeft : .portrait) }
         #endif
@@ -405,7 +428,9 @@ extension UITests {
         XCTAssertEqual(squares("Scout"), [next, next + stride])
     }
 
-    private func playNearby(fleet: Bool) async throws {
+    func testRouteNearby() async throws { try await playNearby(fleet: false, route: true) }
+
+    private func playNearby(fleet: Bool, route: Bool = false) async throws {
         defer {
             app.terminate()
             #if os(iOS)
@@ -449,6 +474,10 @@ extension UITests {
                 try await Task.sleep(nanoseconds: 100_000_000)
             }
             throw NSError(domain: "Waiting for Mac \(name)", code: 1)
+        }
+        if route {
+            try await routeGroup(publish, read)
+            return
         }
         app.buttons["Nearby"].choose()
         let own = element("Nearby name")
@@ -676,5 +705,262 @@ extension UITests {
             XCTAssertEqual(legal.count, 0)
             snapshot("Archived result")
         #endif
+    }
+}
+
+extension UITests {
+    private func routeButton(_ id: String, timeout: TimeInterval = 8) {
+        let button = app.buttons[id].firstMatch
+        if !button.exists && !button.waitForExistence(timeout: timeout) {
+            snapshot("Route stop")
+            XCTFail("Expected button \(id)")
+            return
+        }
+        button.choose()
+    }
+
+    private func resizeAirline(_ wide: Bool) {
+        useWideLayout(wide)
+        // On iPad the window bounds can change while the old map is still
+        // rotating. Check the actual layout before recording the new screen.
+        let airport = app.buttons["Airport DPS"]
+        let lock = app.buttons["Lock plan"]
+        XCTAssertTrue(airport.waitForExistence(timeout: 6))
+        XCTAssertTrue(lock.waitForExistence(timeout: 6))
+        XCTAssertTrue(gameWindow.frame.contains(airport.frame))
+        XCTAssertTrue(gameWindow.frame.contains(lock.frame))
+        if wide {
+            XCTAssertLessThan(airport.frame.maxX, lock.frame.minX)
+        } else {
+            XCTAssertLessThan(airport.frame.maxY, lock.frame.minY)
+        }
+    }
+
+    func testRouteLocal() {
+        defer {
+            app.terminate()
+            #if os(iOS)
+                if isPad { XCUIDevice.shared.orientation = .portrait }
+            #endif
+        }
+        useWideLayout(false)
+        routeButton("AeroRoute")
+        XCTAssertTrue(app.buttons["AeroRoute rules"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Play AI"].exists)
+        snapshot("Route home")
+        routeButton("How to play")
+        XCTAssertTrue(app.staticTexts["First flight"].waitForExistence(timeout: 5))
+        snapshot("Route guide")
+        routeButton("Back")
+        routeButton("Same device")
+        routeButton("3 players")
+        XCTAssertTrue(app.buttons["Open route"].waitForExistence(timeout: 6))
+        snapshot("Route opening")
+        let markets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'Market '"))
+        let airports = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'Airport '"))
+        XCTAssertEqual(markets.count, 16)
+        XCTAssertEqual(airports.count, 12)
+        for id in ["Airport PEK", "Airport DPS", "Open route", "Lock plan", "Route round"] {
+            XCTAssertTrue(gameWindow.frame.contains(element(id).frame), "\(id) outside window")
+        }
+        XCTAssertTrue(element("Chosen route").displayedText.contains("Bangkok"))
+        routeButton("Airport SIN")
+        snapshot("Route airport")
+        routeButton("Select SIN–BKK")
+        routeButton("Open route")
+        XCTAssertTrue(app.buttons["Add plane"].waitForExistence(timeout: 6))
+        routeButton("Add plane")
+        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
+        snapshot("Route draft")
+        if supportsWideLayout {
+            resizeAirline(true)
+            XCTAssertTrue(element("Draft orders").displayedText.contains("SIN–BKK"))
+            snapshot("Route wide")
+        }
+        #if os(macOS)
+            app.typeKey("z", modifierFlags: .command)
+        #else
+            routeButton("Undo")
+        #endif
+        XCTAssertTrue(app.buttons["Buy plane"].isEnabled)
+        routeButton("Market SIN–KUL")
+        XCTAssertTrue(element("Chosen route").displayedText.contains("Kuala Lumpur"))
+        routeButton("Open route")
+        routeButton("How to play")
+        routeButton("Done")
+        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
+        routeButton("Lock plan")
+        XCTAssertTrue(app.buttons["Start turn"].waitForExistence(timeout: 6))
+        XCTAssertFalse(element("Draft orders").exists)
+        snapshot("Route pass")
+        routeButton("Back")
+        routeButton("Resume")
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'AeroRoute'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        snapshot("Route library")
+        first.choose()
+        XCTAssertTrue(element("Pass player").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Pass player").displayedText.contains("2"))
+        routeButton("Start turn")
+        routeButton("Open route")
+        routeButton("Buy plane")
+        routeButton("Lock plan")
+        routeButton("Start turn")
+        routeButton("Lock plan")
+        routeButton("Lock anyway")
+        routeButton("Start turn")
+        XCTAssertTrue(element("Route round").displayedText.contains("2/15"))
+        routeButton("Standings")
+        XCTAssertTrue(element("Assets P3").waitForExistence(timeout: 6))
+        snapshot("Route ledger")
+        routeButton("Done")
+        routeButton("Manage airline")
+        snapshot("Route manage")
+        routeButton("Upgrade Singapore · $8")
+        XCTAssertTrue(element("Draft orders").displayedText.contains("Hub"))
+        if supportsWideLayout { resizeAirline(false) }
+        XCTAssertTrue(element("Draft orders").displayedText.contains("Hub"))
+        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
+        snapshot("Route hub")
+        routeButton("Undo")
+        routeButton("All routes")
+        routeButton("Select SIN–BKK")
+        routeButton("Manage airline")
+        routeButton("Close SIN–BKK")
+        XCTAssertTrue(element("Draft orders").displayedText.contains("Close"))
+        routeButton("Undo")
+        routeButton("Add plane")
+        routeButton("Manage airline")
+        routeButton("Move to SIN–KUL")
+        XCTAssertTrue(element("Draft orders").displayedText.contains("Move to SIN–KUL"))
+        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
+        routeButton("Back")
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        #if os(macOS)
+            assertOfflineProcess()
+        #endif
+    }
+}
+
+extension UITests {
+    private func routeGroup(
+        _ publish: (String, String) throws -> Void, _ read: (String) async throws -> String
+    ) async throws {
+        useWideLayout(true)
+        routeButton("AeroRoute")
+        snapshot("Airline cover")
+        routeButton("Nearby")
+        for i in 0..<3 {
+            let guest = try await read("airline-\(i)")
+            let invite = app.buttons["Invite \(guest)"]
+            XCTAssertTrue(invite.waitForExistence(timeout: 16))
+            let name = element("Nearby name").displayedText
+            try publish("inviter-\(i)", name)
+            _ = try await read("found-\(i)")
+            invite.choose()
+            let code = element("Pairing code")
+            XCTAssertTrue(code.waitForExistence(timeout: 10))
+            let other = try await read("route-mac-\(i)")
+            XCTAssertEqual(code.displayedText, other)
+            try publish("route-ui-\(i)", code.displayedText)
+            routeButton("Codes match")
+            XCTAssertTrue(app.buttons["Start with \(i + 2) players"].waitForExistence(timeout: 10))
+        }
+        snapshot("Flight group")
+        routeButton("Start with 4 players")
+        let itinerary = [
+            "SIN–BKK", "SIN–KUL", "", "SIN–MNL", "SIN–MNL", "SIN–CGK", "SIN–CGK",
+            "MNL–DPS", "BKK–HKG", "BKK–HKG", "BKK–KUL", "TPE–HKG", "TPE–HKG", "SHA–TPE", "SHA–TPE",
+        ]
+        for (round, line) in itinerary.enumerated() {
+            if round == 2 {
+                _ = try await read("paused")
+                XCTAssertTrue(app.staticTexts["Reconnecting…"].waitForExistence(timeout: 8))
+                XCTAssertFalse(app.buttons["Lock plan"].exists)
+                snapshot("Flight reconnect")
+                try publish("resume", "yes")
+            }
+            _ = try await read("round-\(round)")
+            XCTAssertTrue(app.buttons["Lock plan"].waitForExistence(timeout: 15))
+            XCTAssertTrue(element("Route round").displayedText.contains("\(round + 1)/15"))
+            if round == 0 {
+                snapshot("Flight opening")
+                routeButton("Open route")
+                routeButton("Add plane")
+            } else if round == 2 {
+                routeButton("Manage airline")
+                routeButton("Upgrade Singapore · $8")
+            } else {
+                if round == 3, supportsWideLayout {
+                    resizeAirline(false)
+                    snapshot("Flight narrow")
+                }
+                if round == 5, supportsWideLayout { resizeAirline(true) }
+                routeButton("Market \(line)")
+                let increase = [4, 6, 9, 12, 14].contains(round)
+                routeButton(increase ? "Add plane" : "Open route")
+                routeButton("Buy plane")
+                if round == 11 { snapshot("Flight network") }
+            }
+            XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
+            routeButton("Lock plan")
+            if round == 0 {
+                XCTAssertTrue(element("Locked plan").waitForExistence(timeout: 8))
+                snapshot("Flight locked")
+                _ = try await read("sealed")
+                app.terminate()
+                _ = try await read("away")
+                app.launch()
+                routeButton("Resume")
+                let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'AeroRoute'")).firstMatch
+                XCTAssertTrue(first.waitForExistence(timeout: 8))
+                first.choose()
+                _ = try await read("rejoined")
+                XCTAssertTrue(element("Locked plan").waitForExistence(timeout: 8))
+                XCTAssertFalse(app.buttons["Lock plan"].exists)
+                snapshot("Flight restored")
+                try publish("locked", "yes")
+            }
+        }
+        XCTAssertTrue(element("Route result").waitForExistence(timeout: 15))
+        snapshot("Flight result")
+        for seat in 1...4 {
+            let id = (supportsWideLayout ? "Assets P" : "Rank P") + String(seat)
+            XCTAssertTrue(gameWindow.frame.contains(element(id).frame), "\(id) outside final standings")
+        }
+        try publish("complete", "yes")
+        let digest = try await read("digest")
+        XCTAssertTrue(element("Route digest").displayedText.contains(digest))
+        routeButton("Rematch")
+        XCTAssertTrue(app.buttons["Open route"].waitForExistence(timeout: 15))
+        XCTAssertTrue(element("Chosen route").displayedText.contains("Beijing"))
+        snapshot("Flight rematch")
+        routeButton("Back")
+        try publish("leave", "yes")
+        routeButton("Nearby")
+        let leader = try await read("leader")
+        XCTAssertTrue(app.buttons["Invite \(leader)"].waitForExistence(timeout: 15))
+        try publish("guest", element("Nearby name").displayedText)
+        let code = try await read("invitation")
+        let received = element("Pairing code")
+        XCTAssertTrue(received.waitForExistence(timeout: 8))
+        XCTAssertEqual(code, received.displayedText)
+        try publish("accept", received.displayedText)
+        routeButton("Accept & verify")
+        XCTAssertTrue(app.staticTexts["Waiting for the group to start…"].waitForExistence(timeout: 8))
+        XCTAssertTrue(element("Route roster").displayedText.contains("3 of 4"))
+        XCTAssertFalse(app.buttons["Start with 3 players"].exists)
+        snapshot("Flight guest")
+        try publish("seated", "yes")
+        routeButton("Open route", timeout: 15)
+        XCTAssertTrue(element("Chosen route").displayedText.contains("Hong Kong"))
+        routeButton("Add plane")
+        routeButton("Lock plan")
+        _ = try await read("guest-settled")
+        XCTAssertTrue(app.buttons["Add plane"].waitForExistence(timeout: 12))
+        XCTAssertTrue(element("Route round").displayedText.contains("2/15"))
+        snapshot("Flight guest map")
+        try publish("guest-finished", "yes")
+        _ = try await read("closed")
     }
 }

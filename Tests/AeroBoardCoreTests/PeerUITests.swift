@@ -5,9 +5,21 @@
         @testable import AeroBoardCore
     #endif
 
-    /// The iOS or Mac UI and a second Swift engine play over the real transport. The test
+    /// The iOS or Mac UI and independent Swift clients play over the real transport. The test
     /// runners exchange only human-visible information and synchronization markers.
     final class PeerUITests: XCTestCase {
+        private enum RunnerError: Error {
+            case stopped(status: Int32, waitingFor: String)
+            case timedOut(waitingFor: String)
+
+            init(_ runner: Process, waitingFor marker: String) {
+                self =
+                    runner.isRunning
+                    ? .timedOut(waitingFor: marker)
+                    : .stopped(status: runner.terminationStatus, waitingFor: marker)
+            }
+        }
+
         private let desktopProfiles = URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: ".build/apple/MacUITests/profiles")
@@ -54,27 +66,31 @@
                 }
                 Thread.sleep(forTimeInterval: 0.5)
             }
-            throw GameError.timeout
+            throw RunnerError(runner, waitingFor: "AeroBoard.ready")
         }
 
         func testSimulatorAgainstMac() throws { try runGame(.reversi) }
         func testFleetSimulatorAgainstMac() throws { try runGame(.fleet) }
         func testFleetDesktopAgainstPeer() throws { try runGame(.fleet, desktop: true) }
+        func testRouteSimulatorAgainstGroup() throws { try runGame(.route) }
+        func testRouteDesktopAgainstGroup() throws { try runGame(.route, desktop: true) }
 
         private func runGame(_ game: GameKind, desktop: Bool = false) throws {
             let env = ProcessInfo.processInfo.environment
             let sim = desktop ? nil : env["SIM_ID"]
             if desktop {
-                try XCTSkipUnless(env["AEROBOARD_DESKTOP_TEST"] == "1", "Run scripts/test-mac.sh fleet.")
+                try XCTSkipUnless(env["AEROBOARD_DESKTOP_TEST"] == "1", "Run scripts/test-mac.sh fleet or route.")
             } else if env["AEROBOARD_SIMULATOR_TEST"] != "1" || sim == nil {
-                throw XCTSkip("Run scripts/test-ios.sh nearby or fleet with a dedicated simulator.")
+                throw XCTSkip("Run scripts/test-ios.sh nearby, fleet or route with a dedicated simulator.")
             }
             let runner = Process()
             runner.executableURL = URL(filePath: "/usr/bin/xcodebuild")
             runner.arguments = [
                 "test-without-building", "-quiet", "-jobs", "2", "-project", "AeroBoard.xcodeproj", "-scheme",
                 "UITests",
-                "-only-testing:UITests/UITests/" + (game == .fleet ? "testFleetDuel" : "testNearby"), "-destination",
+                "-only-testing:UITests/UITests/"
+                    + (game == .route ? "testRouteNearby" : game == .fleet ? "testFleetDuel" : "testNearby"),
+                "-destination",
                 sim.map { "platform=iOS Simulator,id=" + $0 } ?? "platform=macOS",
                 "-parallel-testing-enabled", "NO", "-collect-test-diagnostics", "never",
                 "-derivedDataPath", desktop ? ".build/apple/MacUITests" : ".build/apple/UITests",
@@ -99,9 +115,15 @@
                     }
                     Thread.sleep(forTimeInterval: 0.1)
                 }
-                throw GameError.timeout
+                throw RunnerError(runner, waitingFor: name)
             }
 
+            if game == .route {
+                try runRoute(sim, folder, publish, read)
+                runner.waitUntilExit()
+                XCTAssertEqual(runner.terminationStatus, 0)
+                return
+            }
             let mac = try Client()
             defer { mac.close() }
             mac.send(game == .fleet ? .fleetDuel : .nearby)
@@ -229,6 +251,132 @@
             mac.send(.home)
             runner.waitUntilExit()
             XCTAssertEqual(runner.terminationStatus, 0)
+        }
+    }
+#endif
+
+#if os(macOS)
+    extension PeerUITests {
+        /// Three independent Swift clients join the app through Bonjour. The
+        /// rendezvous directory carries only human-readable UI coordination.
+        private func runRoute(
+            _ sim: String?, _ folder: URL, _ publish: (String, String) throws -> Void,
+            _ read: (String) throws -> String
+        ) throws {
+            let guests = try (1...3).map { _ in try Client() }
+            defer { for client in guests { client.close() } }
+            for (i, guest) in guests.enumerated() {
+                guest.send(.aeroRoute)
+                let name = try XCTUnwrap(guest.route("Discoverable") { $0.nearby?.name != nil }.nearby?.name)
+                try publish("airline-\(i)", name)
+                let inviter = try read("inviter-\(i)")
+                _ = try guest.routeToken(inviter)
+                try publish("found-\(i)", "yes")
+                let invitation = try guest.route("Player \(i + 2) invited", timeout: 35) {
+                    $0.nearby?.incoming == true
+                }
+                let code = try XCTUnwrap(invitation.nearby?.code)
+                guard invitation.nearby?.name == inviter else { throw GameError.identity }
+                try publish("route-mac-\(i)", code)
+                guard try read("route-ui-\(i)") == code else { throw GameError.identity }
+                guest.send(.confirm(code))
+                _ = try guest.route("Joined group") { $0.count == i + 2 && $0.seat == i + 1 }
+            }
+            let first = try guests[0].airline(0)
+            let id = first.position.id
+            var player = RouteSampler(seed: 42)
+            for round in 0..<15 {
+                if round == 2 {
+                    _ = try guests[2].airline(round)
+                    guests[2].send(.suspend(true))
+                    _ = try guests[0].route("Game paused") { $0.waiting == [3] }
+                    try publish("paused", "yes")
+                    _ = try read("resume")
+                    guests[2].send(.suspend(false))
+                }
+                for (i, guest) in guests.enumerated() {
+                    let table = try guest.airline(round)
+                    if i == 0 {
+                        try publish("round-\(round)", "yes")
+                        _ = try guest.route("App plan \(round)", timeout: 55) {
+                            $0.table?.locked[0] == true && $0.table?.board.completed == round
+                        }
+                        if round == 0 {
+                            try publish("sealed", "yes")
+                            _ = try guest.route("Inviter quit during planning") { $0.nearby?.state == .reconnecting }
+                            try publish("away", "yes")
+                            for peer in guests {
+                                let restored = try peer.airline(0)
+                                XCTAssertEqual(restored.position.id, id)
+                                XCTAssertEqual(restored.locked, [true, false, false, false])
+                            }
+                            try publish("rejoined", "yes")
+                            _ = try read("locked")
+                        }
+                    }
+                    let plan = try player.plan(in: table.board, seat: i + 1)
+                    guest.send(.plan(try XCTUnwrap(table.turn), plan))
+                }
+            }
+            let final = try guests[0].airline(15)
+            _ = try read("complete")
+            let root: URL
+            if let sim {
+                root = try XCTUnwrap(container(sim, "org.minifish.aeroboard.testing")).appending(path: "Library/Caches")
+            } else {
+                root = desktopProfiles
+            }
+            let store = Store(directory: root.appending(path: "test-" + folder.lastPathComponent))
+            guard case .route(let saved) = try store.loadRecord(id), saved.agreed, saved.seat == 0 else {
+                throw GameError.invalid
+            }
+            for (i, guest) in guests.enumerated() {
+                let table = try guest.airline(15)
+                XCTAssertEqual(table.position, final.position)
+                guard case .route(let other) = try guest.store.loadRecord(id), other.seat == i + 1,
+                    other.history == saved.history && other.agreed && table.board == saved.board
+                else { throw GameError.divergent }
+            }
+            try publish("digest", final.digest)
+            print("AeroRoute UI and three peers agreed \(final.digest) \(saved.board.airlines.map(\.assets))")
+            for guest in guests {
+                _ = try guest.route("Vote to play again") { $0.votes.contains(0) }
+                guest.send(.rematch)
+            }
+            for guest in guests {
+                let next = try guest.airline(0)
+                XCTAssertNotEqual(next.position.id, id)
+                XCTAssertEqual(next.board.airlines[0].home, .pek)
+            }
+            // Reverse the roles. The app must also be able to receive an
+            // invitation into an existing party and submit as its third seat.
+            _ = try read("leave")
+            let inviter = guests[0]
+            inviter.send(.aeroRoute)
+            guests[1].send(.aeroRoute)
+            guests[2].send(.home)
+            try inviter.inviteRoute(guests[1], count: 2)
+            let name = try XCTUnwrap(inviter.route("Invite the app") { $0.canStart }.nearby?.name)
+            try publish("leader", name)
+            inviter.send(.invite(try inviter.routeToken(read("guest"))))
+            let invite = try inviter.route("Compare with app") { $0.nearby?.incoming == false }
+            let code = try XCTUnwrap(invite.nearby?.code)
+            try publish("invitation", code)
+            guard try read("accept") == code else { throw GameError.identity }
+            inviter.send(.confirm(code))
+            let trio = try inviter.route("Three airlines") { $0.count == 3 && $0.canStart }
+            _ = try read("seated")
+            inviter.send(.depart(try XCTUnwrap(trio.roster)))
+            for client in guests.prefix(2) {
+                let turn = try XCTUnwrap(client.airline(0).turn)
+                client.send(.plan(turn, [.buy]))
+            }
+            let result = try inviter.airline(1)
+            XCTAssertEqual(result.board.airlines[2].flights[4], 2)
+            XCTAssertEqual(try guests[1].airline(1).position, result.position)
+            try publish("guest-settled", "yes")
+            _ = try read("guest-finished")
+            try publish("closed", "yes")
         }
     }
 #endif

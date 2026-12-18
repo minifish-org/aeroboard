@@ -11,7 +11,7 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Find and invite a nearby player for Reversi or Fleet Duel over local Wi-Fi. Same-device and AI games work without this permission.</string>
+    <string>Find and invite players for Reversi, Fleet Duel or AeroRoute over local Wi-Fi. Same-device and AI games work without this permission.</string>
     <key>NSBonjourServices</key>
     <array><string>_aeroboard._tcp</string></array>
     <key>UILaunchScreen</key><dict/>

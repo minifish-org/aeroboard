@@ -40,6 +40,13 @@ struct Store: Sendable {
         guard let raw = try handle.read(upToCount: Self.limit + 1), raw.count <= Self.limit,
             let header = try? JSONDecoder().decode(Header.self, from: raw)
         else { throw GameError.damaged }
+        if header.format == 4 {
+            guard let file = try? JSONDecoder().decode(File<RouteArchive>.self, from: raw),
+                file.data.setup.id == id, try encoder.encode(file) == raw,
+                try Bytes(encoder.encode(file.data)).sha256 == file.checksum
+            else { throw GameError.damaged }
+            return .route(try RouteMatch(restoring: file.data))
+        }
         if header.format == 3 {
             guard let file = try? JSONDecoder().decode(File<FleetMatch>.self, from: raw),
                 file.data.setup.id == id, try encoder.encode(file) == raw,
@@ -117,6 +124,15 @@ struct Store: Sendable {
         return result
     }
 
+    func update(_ match: inout RouteMatch, _ change: (inout RouteMatch) throws -> Void) throws {
+        var next = match
+        try change(&next)
+        if next != match {
+            try write(.route(next), replacing: .route(match))
+            match = next
+        }
+    }
+
     private func encode<Value: Codable>(_ value: Value, format: Int) throws -> Data {
         let checksum = try Bytes(encoder.encode(value)).sha256
         return try encoder.encode(File(format: format, data: value, checksum: checksum))
@@ -125,6 +141,8 @@ struct Store: Sendable {
     private func write(_ record: GameRecord, replacing old: GameRecord?) throws {
         let raw: Data
         switch record {
+        case .route(let match):
+            raw = try encode(match.archive, format: 4)
         case .reversi(let match):
             try match.validate()
             raw = try encode(match, format: 2)

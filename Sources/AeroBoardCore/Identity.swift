@@ -8,7 +8,8 @@ struct Peer: Hashable, Sendable {
     let name: String
     let certificate: Bytes
     enum Scope: Hashable, Sendable {
-        case reversi, resumeReversi, fleet
+        case reversi, resumeReversi, fleet, route
+        case resumeRoute(Bytes)
         case resumeFleet(Bytes)
 
         var prefix: String {
@@ -17,11 +18,14 @@ struct Peer: Hashable, Sendable {
             case .resumeReversi: "r2-"
             case .fleet: "f2-"
             case .resumeFleet: "d2-"
+            case .route: "a2-"
+            case .resumeRoute: "g2-"
             }
         }
 
         var context: Bytes {
             if case .resumeFleet(let id) = self { return id }
+            if case .resumeRoute(let pair) = self { return pair }
             return []
         }
     }

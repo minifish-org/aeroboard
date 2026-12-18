@@ -7,7 +7,10 @@ enum Command: Sendable {
     case resume(String)
     case place(Stamp, Int)
     case rematch
-    case nearby, fleetDuel
+    case nearby, fleetDuel, aeroRoute
+    case localRoute(Int)
+    case depart(Bytes)
+    case plan(RouteTurn, [RouteAction])
     case arrange(Bytes, FleetLayout)
     case lockFleet(Bytes)
     case fire(Stamp, Int)
@@ -34,6 +37,7 @@ final class Engine: @unchecked Sendable {
     private var nearby = false
     private var radio: Radio?
     private var session: Session?
+    private var room: RouteRoom?
     private var code: String?
     private var suspended = false
     private var resumeRadio = false
@@ -58,14 +62,23 @@ final class Engine: @unchecked Sendable {
             guard !stopped else { return }
             try advance()
         } catch {
-            if nearby { disconnect() }
-            note = (error as? GameError)?.errorDescription ?? "Couldn’t save or load this game. Reopen it from Home."
+            if let room {
+                room.fail(error)
+            } else {
+                if nearby { disconnect() }
+                note =
+                    (error as? GameError)?.errorDescription ?? "Couldn’t save or load this game. Reopen it from Home."
+            }
         }
+        render()
+    }
+
+    private func render() {
         publish(
             Screen(
                 table: match.map { Table($0, playable: playable) }, nearby: lobby,
                 games: library.games, damaged: library.damaged, note: note, kind: kind,
-                fleet: current?.duel.map { FleetTable($0, playable: playable) }))
+                fleet: current?.duel.map { FleetTable($0, playable: playable) }, route: room?.screen))
     }
 
     private var lobby: Nearby? {
@@ -96,6 +109,8 @@ final class Engine: @unchecked Sendable {
 
     private func exitGame() {
         cancelSearch()
+        room?.stop(.leave)
+        room = nil
         disconnect(current == nil ? .decline : .leave)
         nearby = false
         resumeRadio = false
@@ -163,6 +178,16 @@ final class Engine: @unchecked Sendable {
         current = .reversi(game)
     }
 
+    private func openRoute(_ game: RouteMatch?) throws {
+        exitGame()
+        kind = .route
+        let room = RouteRoom(queue: queue, store: store, game: game) { [weak self] in
+            self?.render()
+        }
+        self.room = room
+        try room.start()
+    }
+
     private func handle(_ command: Command) throws {
         switch command {
         case .stop:
@@ -171,6 +196,7 @@ final class Engine: @unchecked Sendable {
         case .suspend(let value):
             guard suspended != value else { return }
             suspended = value
+            try room?.suspend(value)
             if value {
                 cancelSearch()
                 resumeRadio = radio != nil
@@ -195,11 +221,27 @@ final class Engine: @unchecked Sendable {
         case .resume(let id):
             guard let bytes = Bytes(hex: id) else { throw GameError.damaged }
             let game = try store.loadRecord(bytes)
+            if case .route(let saved) = game {
+                try openRoute(saved)
+                return
+            }
             exitGame()
             kind = game.kind
             nearby = game.key != nil
             current = game
             if nearby && (!game.finished || game.pending) { try connect() }
+        case .aeroRoute: try openRoute(nil)
+        case .localRoute(let count):
+            let game = try RouteMatch(RouteSetup(count: count))
+            try store.create(.route(game))
+            try openRoute(game)
+        default:
+            if let room { try room.handle(command) } else { try handleDuel(command) }
+        }
+    }
+
+    private func handleDuel(_ command: Command) throws {
+        switch command {
         case .place(let stamp, let square):
             guard playable, let match, match.stamp == stamp, !match.pending,
                 match.humanTurn, match.board.applying(.place(square)) != nil
@@ -267,7 +309,7 @@ final class Engine: @unchecked Sendable {
             }
         case .declineRematch:
             if session?.phase == .offered, let reply = try session?.declineRematch() { try radio?.send(reply) }
-        case .suspend, .stop: break
+        default: break
         }
     }
 

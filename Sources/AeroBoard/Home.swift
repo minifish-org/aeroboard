@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Home: View {
     @Environment(Game.self) private var game
+    @State private var choosePlayers = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -19,7 +20,7 @@ struct Home: View {
                         HStack(spacing: 18) {
                             brand(large: true)
                             Spacer(minLength: 4)
-                            gamePicker.frame(width: min(column, width * 0.45))
+                            gamePicker(width: min(width * 0.55, 478)).frame(width: min(width * 0.55, 478))
                             HelpButton()
                         }
                         HStack(spacing: gap) {
@@ -33,7 +34,7 @@ struct Home: View {
                 } else {
                     let width = min(size.width - (compact ? 32 : 40), size.width >= 640 ? 660 : 468)
                     let saved = !game.screen.games.isEmpty
-                    let reserve: CGFloat = (compact ? 424 : 512) + (saved ? 74 : 0)
+                    let reserve: CGFloat = (compact ? 438 : 512) + (saved ? 74 : 0)
                     let height = min(width * 2 / 3, max(width * 0.39, size.height - reserve))
                     VStack(spacing: compact ? 10 : 18) {
                         HStack {
@@ -41,7 +42,7 @@ struct Home: View {
                             Spacer()
                             HelpButton().padding(.trailing, -7)
                         }
-                        gamePicker
+                        gamePicker(width: width)
                         cover(width: width, height: height)
                         options(compact: compact)
                     }
@@ -72,8 +73,26 @@ struct Home: View {
     private func options(compact: Bool) -> some View {
         VStack(spacing: compact ? 10 : 15) {
             if !game.screen.note.isEmpty { Notice(text: game.screen.note) }
-            homeButton("Nearby", "person.2.fill", subtitle: "Two players · Two devices", primary: true) {
-                game.send(game.selected == .fleet ? .fleetDuel : .nearby)
+            let route = game.selected == .route
+            homeButton(
+                "Nearby", route ? "person.3.fill" : "person.2.fill",
+                subtitle: route ? "2–4 players · One device each" : "Two players · Two devices", primary: true
+            ) {
+                switch game.selected {
+                case .route: game.send(.aeroRoute)
+                case .fleet: game.send(.fleetDuel)
+                case .reversi: game.send(.nearby)
+                }
+            }
+            if route {
+                homeButton("Same device", "arrow.triangle.2.circlepath", subtitle: "2–4 players · Pass and play") {
+                    choosePlayers = true
+                }
+                .confirmationDialog("How many airlines?", isPresented: $choosePlayers, titleVisibility: .visible) {
+                    ForEach(2...4, id: \.self) { count in
+                        Button("\(count) players") { game.send(.localRoute(count)) }
+                    }
+                }
             }
             if game.selected == .reversi {
                 homeButton("Same device", "rectangle.split.2x1.fill", subtitle: "Two players · One board") {
@@ -83,8 +102,8 @@ struct Home: View {
             if !game.screen.games.isEmpty {
                 homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
             }
-            if game.selected == .fleet {
-                fleetIntro
+            if game.selected != .reversi {
+                introduction(route: route)
             } else {
                 VStack(spacing: 0) {
                     homeButton("Play AI", "cpu") { game.send(.new(game.level)) }
@@ -100,18 +119,27 @@ struct Home: View {
         }
     }
 
-    private var gamePicker: some View {
+    private func gamePicker(width: CGFloat) -> some View {
         HStack(spacing: 4) {
-            ForEach([GameKind.reversi, .fleet], id: \.self) { kind in
+            ForEach([GameKind.reversi, .fleet, .route], id: \.self) { kind in
                 let active = game.selected == kind
                 Button {
                     game.selected = kind
                 } label: {
-                    Label(kind.rawValue, systemImage: kind == .fleet ? "ferry.fill" : "circle.lefthalf.filled")
-                        .font(.label(16)).lineLimit(1).minimumScaleFactor(0.82)
-                        .foregroundStyle(active ? Color.card : Color.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(active ? Color.ink : Color.clear, in: .rect(cornerRadius: 14))
+                    HStack(spacing: 5) {
+                        if width >= 394 {
+                            Image(
+                                systemName: kind == .fleet
+                                    ? "ferry.fill" : kind == .route ? "airplane" : "circle.lefthalf.filled"
+                            )
+                            .accessibilityHidden(true)
+                        }
+                        Text(kind.rawValue)
+                    }
+                    .font(.label(width >= 428 ? 16 : 15)).lineLimit(1).minimumScaleFactor(0.86)
+                    .foregroundStyle(active ? Color.card : Color.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(active ? Color.ink : Color.clear, in: .rect(cornerRadius: 14))
                 }
                 .buttonStyle(Press())
                 .accessibilityIdentifier(kind.rawValue)
@@ -122,16 +150,20 @@ struct Home: View {
         .background(Color.ink.opacity(0.075), in: .rect(cornerRadius: 18))
     }
 
-    private var fleetIntro: some View {
+    private func introduction(route: Bool) -> some View {
         Button {
             game.page = .rules
         } label: {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("Hide three ships").font(.label(21))
-                    Text("Take turns firing. Follow the ripples to find and sink the other fleet.")
-                        .font(.system(size: 15)).foregroundStyle(Color.mutedInk)
-                        .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                    Text(route ? "Build an airline" : "Hide three ships").font(.label(21))
+                    Text(
+                        route
+                            ? "Connect 12 cities across Asia. Compete for passengers and finish 15 rounds with the most assets."
+                            : "Take turns firing. Follow the ripples to find and sink the other fleet."
+                    )
+                    .font(.system(size: 15)).foregroundStyle(Color.mutedInk)
+                    .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.label(16)).foregroundStyle(Color.pine)
@@ -141,7 +173,7 @@ struct Home: View {
             .overlay { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) }
         }
         .buttonStyle(Press())
-        .accessibilityLabel("Fleet Duel rules")
+        .accessibilityLabel(route ? "AeroRoute rules" : "Fleet Duel rules")
     }
 
     private func homeButton(
@@ -221,6 +253,7 @@ private struct Cover: View {
     }
     private static let alpine = load("Alpine")
     private static let harbor = load("Harbor")
+    private static let airways = load("Airways")
     @State private var image: CGImage?
 
     var body: some View {
@@ -233,7 +266,7 @@ private struct Cover: View {
                     Image(decorative: image, scale: 1)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: width, height: geometry.size.height, alignment: kind == .fleet ? .center : .top)
+                        .frame(width: width, height: geometry.size.height, alignment: kind == .reversi ? .top : .center)
                         .clipped()
                 }
                 LinearGradient(
@@ -241,7 +274,7 @@ private struct Cover: View {
                     startPoint: UnitPoint(x: 0.5, y: 0.46), endPoint: .bottom)
                 HStack(alignment: .bottom, spacing: 0) {
                     Text(kind.rawValue)
-                        .font(.display(width * (kind == .fleet ? 0.131 : 0.145)))
+                        .font(.display(width * (kind == .reversi ? 0.145 : 0.131)))
                         .tracking(-1.6)
                         .foregroundStyle(Color.paper)
                         .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
@@ -263,7 +296,13 @@ private struct Cover: View {
             .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Color.edge) }
             .shadow(color: Color.ink.opacity(0.13), radius: 8, y: 4)
         }
-        .task { image = await (kind == .fleet ? Self.harbor : Self.alpine).value }
+        .task {
+            switch kind {
+            case .route: image = await Self.airways.value
+            case .fleet: image = await Self.harbor.value
+            case .reversi: image = await Self.alpine.value
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.rawValue)
         .accessibilityAddTraits(.isHeader)
@@ -292,7 +331,7 @@ struct LibraryPage: View {
                                 }
                                 Spacer(minLength: 4)
                                 VStack(alignment: .trailing, spacing: 5) {
-                                    Text("\(item.firstScore) – \(item.secondScore)").font(.label(17))
+                                    Text(item.score).font(.label(17))
                                     Text(item.id.prefix(4).uppercased()).font(.system(size: 13, design: .monospaced))
                                         .foregroundStyle(Color.mutedInk)
                                 }
@@ -322,7 +361,9 @@ struct RulesPage: View {
             Header(title: "How to play")
             ScrollView {
                 VStack(alignment: .leading, spacing: 19) {
-                    if game.selected == .fleet {
+                    if game.selected == .route {
+                        RouteGuide()
+                    } else if game.selected == .fleet {
                         Text("Fleet Duel").font(.display(32))
                         Text("Two players, two devices. Sink your opponent’s three ships first.")
                         FleetLegend()

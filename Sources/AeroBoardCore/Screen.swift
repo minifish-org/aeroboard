@@ -51,38 +51,57 @@ struct Nearby: Sendable {
 
 struct SavedGame: Identifiable, Sendable {
     let id: String
-    let us: Side
+    let kind: GameKind
     let level: Level?
-    let branch, finished: Bool
-    let firstScore, secondScore, sequence: Int
+    let finished, isNearby: Bool
+    let sequence: Int
+    let title, detail, score, scoreLabel: String
 
-    var kind: GameKind = .reversi
-    var sameDevice = false
-    var isNearby: Bool { !sameDevice && level == nil }
-
-    var title: String {
-        if kind == .fleet { return kind.rawValue }
-        if sameDevice { return "Reversi · Same device" }
-        let opponent = level.map { $0.name + " AI" } ?? "Nearby"
-        return branch ? "Local copy · " + opponent : "Reversi · " + opponent
-    }
-
-    var detail: String {
-        if kind == .fleet {
-            if finished { return (firstScore == 9 ? "Victory" : "Defeat") + " · \(sequence) shots" }
-            return sequence == 0 ? "Preparing fleets" : "\(sequence) shots · Your hits first"
+    init(_ record: GameRecord) {
+        id = record.stamp.id.hex
+        kind = record.kind
+        level = record.discs?.level
+        finished = record.finished && !record.pending
+        isNearby = record.key != nil
+        switch record {
+        case .route(let game):
+            title = "AeroRoute · \(game.setup.count) players"
+            sequence = game.board.completed
+            let mode = game.seat.map { "P\($0 + 1) · Nearby" } ?? "Same device"
+            let status = finished ? "Final" : "Round \(min(sequence + 1, RouteBoard.rounds))"
+            detail = "\(status) · \(mode)"
+            let top = game.board.airlines.map(\.assets).max() ?? 0
+            score = "$\(top)"
+            scoreLabel = "Top assets $\(top)"
+        case .fleet(let game):
+            title = kind.rawValue
+            sequence = game.sea.shots.count
+            let us = game.sea.hits(game.us)
+            let them = game.sea.hits(game.us.other)
+            score = "\(us) – \(them)"
+            scoreLabel = "Your hits \(us), their hits \(them)"
+            if finished {
+                detail = (us == 9 ? "Victory" : "Defeat") + " · \(sequence) shots"
+            } else {
+                detail = sequence == 0 ? "Preparing fleets" : "\(sequence) shots · Your hits first"
+            }
+        case .reversi(let game):
+            let black = game.board.score(.black)
+            let white = game.board.score(.white)
+            sequence = game.log.count
+            score = "\(black) – \(white)"
+            scoreLabel = "Black \(black), White \(white)"
+            if game.sameDevice {
+                title = "Reversi · Same device"
+                detail =
+                    finished
+                    ? localResult(black: black, white: white) : "Move \(sequence) · \(game.board.turn.name) to play"
+            } else {
+                let opponent = level.map { $0.name + " AI" } ?? "Nearby"
+                title = (game.source == nil ? "Reversi · " : "Local copy · ") + opponent
+                detail = (finished ? "Final" : "Move \(sequence)") + " · You are " + game.us.name
+            }
         }
-        if sameDevice {
-            if finished { return localResult(black: firstScore, white: secondScore) }
-            let next: Side = sequence.isMultiple(of: 2) ? .black : .white
-            return "Move \(sequence) · \(next.name) to play"
-        }
-        return (finished ? "Final" : "Move \(sequence)") + " · You are " + us.name
-    }
-
-    var scoreLabel: String {
-        kind == .fleet
-            ? "Your hits \(firstScore), their hits \(secondScore)" : "Black \(firstScore), White \(secondScore)"
     }
 }
 
@@ -94,6 +113,7 @@ struct Screen: Sendable {
     let note: String
     var kind: GameKind = .reversi
     var fleet: FleetTable?
+    var route: RouteScreen?
 }
 
 struct FleetTable: Sendable {

@@ -45,7 +45,20 @@ private struct Root: View {
         case .saves: LibraryPage()
         case .copy: CopyPage()
         case .main:
-            if let table = game.screen.fleet, let nearby = game.screen.nearby {
+            if let room = game.screen.route, let table = room.table {
+                RouteView(room: room, table: table)
+                    .id(table.position.id)
+                    #if os(iOS)
+                        .privacySensitive()
+                        .accessibilityHidden(phase != .active)
+                        .allowsHitTesting(phase == .active)
+                        .overlay {
+                            if phase != .active { Color.paper.ignoresSafeArea() }
+                        }
+                    #endif
+            } else if let room = game.screen.route, let nearby = room.nearby {
+                NearbyPage(lobby: nearby, note: room.note)
+            } else if let table = game.screen.fleet, let nearby = game.screen.nearby {
                 FleetView(table: table, lobby: nearby, note: game.screen.note)
                     .id(table.position.id)
                     #if os(iOS)

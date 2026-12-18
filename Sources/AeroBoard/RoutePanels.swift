@@ -1,0 +1,221 @@
+import SwiftUI
+
+struct RouteSheet<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(title).font(.display(24)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Done").font(.label(17)).foregroundStyle(Color.pine)
+                        .frame(minWidth: 54, minHeight: 44)
+                }
+                .buttonStyle(Press()).keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("Done")
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    content()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(18)
+        .foregroundStyle(Color.ink)
+        .background(Color.paper.ignoresSafeArea())
+        .preferredColorScheme(.light)
+        .privacySensitive()
+        #if os(macOS)
+            .frame(width: 462, height: 502)
+        #endif
+    }
+}
+
+struct RouteMarkets: View {
+    let board: RouteBoard
+    let me: Int
+    let company: Airline
+    let airport: RouteCity?
+    let current: Int
+    let select: (Int) -> Void
+
+    var body: some View {
+        if let airport {
+            Text(airport.name).font(.display(26))
+            Text("Market \(airport.demand) · Airport $\(airport.fee)").font(.label(16))
+            section("Connecting routes", lines: RouteLine.byCity[airport.rawValue].map { RouteLine.all[$0] })
+        } else {
+            Text("Numbers on the map show passengers per round. Each plane carries three.")
+                .foregroundStyle(Color.mutedInk).fixedSize(horizontal: false, vertical: true)
+            section("Your routes", lines: RouteLine.all.filter { company.flights[$0.id] > 0 })
+            section(
+                "From your airports",
+                lines: RouteLine.all.filter {
+                    company.flights[$0.id] == 0 && company.openingFee($0) != nil
+                })
+            section("Expand to reach", lines: RouteLine.all.filter { company.openingFee($0) == nil })
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, lines: [RouteLine]) -> some View {
+        if !lines.isEmpty {
+            Text(title).font(.label(18)).foregroundStyle(Color.pine)
+            ForEach(lines) { line in
+                let cost = company.openingFee(line)
+                let service = company.flights[line.id]
+                Button {
+                    select(line.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 4) {
+                            Text("\(line.a.name) – \(line.b.name)").font(.label(16))
+                            Spacer(minLength: 1)
+                            if service == 0, let cost { Text("$\(cost)").font(.label(16)) }
+                            if current == line.id {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.pine)
+                            }
+                        }
+                        HStack(spacing: 6) {
+                            Text("\(line.demand) passengers").foregroundStyle(Color.mutedInk)
+                            Spacer(minLength: 1)
+                            ForEach(board.airlines.indices, id: \.self) { i in
+                                let planes = i == me ? service : board.airlines[i].flights[line.id]
+                                if planes > 0 {
+                                    Text("P\(i + 1) ×\(planes)").foregroundStyle(Color.airline(i))
+                                }
+                            }
+                        }
+                        .font(.label(13)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(12)
+                    .background(current == line.id ? Color.gold.opacity(0.29) : Color.card, in: .rect(cornerRadius: 14))
+                }
+                .buttonStyle(Press())
+                .accessibilityIdentifier("Select \(line.label)")
+            }
+        }
+    }
+}
+
+struct RouteManage: View {
+    let company: Airline
+    let line: RouteLine
+    let points: Int
+    let order: (RouteAction) -> Void
+
+    var body: some View {
+        Text("\(line.a.name) – \(line.b.name)").font(.display(23))
+        Text("\(points) action\(points == 1 ? "" : "s") left · $\(company.cash) cash · \(company.idle) idle")
+            .font(.label(15)).foregroundStyle(Color.mutedInk)
+        if points == 0 {
+            Text("Undo an action in your draft to make changes.")
+        }
+        let i = line.id
+        let planes = company.flights[i]
+        if planes > 0 {
+            if planes > 1 {
+                option("Return a plane to reserve", .move(from: i, to: nil), "airplane.arrival")
+                ForEach(RouteLine.all) { target in
+                    let move = RouteAction.move(from: i, to: target.id)
+                    if company.cost(move) != nil {
+                        option("Move to \(target.label)", move, "arrow.right")
+                    }
+                }
+            }
+            if planes < 3 {
+                ForEach(RouteLine.all) { source in
+                    let move = RouteAction.move(from: source.id, to: i)
+                    if company.cost(move) != nil {
+                        option("Bring from \(source.label)", move, "arrow.left")
+                    }
+                }
+            }
+            option("Close \(line.label)", .close(i), "xmark.circle")
+            Text("A move needs a spare plane. Closing a route returns every plane to reserve. Keep your airports.")
+                .font(.callout).foregroundStyle(Color.mutedInk).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Open this route to move planes or close it later.").foregroundStyle(Color.mutedInk)
+        }
+        Divider()
+        Text("Upgrade a hub").font(.label(19))
+        Text(
+            "Spend both actions and $8. Two connecting routes here can sell up to three connecting tickets instead of one."
+        )
+        .font(.callout).foregroundStyle(Color.mutedInk).fixedSize(horizontal: false, vertical: true)
+        ForEach(RouteCity.allCases, id: \.self) { city in
+            if company.airports.contains(city) {
+                if company.hubs.contains(city) {
+                    Label("\(city.name) · Hub", systemImage: "star.fill").foregroundStyle(Color.pine)
+                } else {
+                    option("Upgrade \(city.name) · $8", .hub(city), "star")
+                }
+            }
+        }
+    }
+
+    private func option(_ name: String, _ action: RouteAction, _ icon: String) -> some View {
+        let enabled = company.cost(action) != nil && action.points <= points
+        return ActionButton(title: name, symbol: icon, primary: false) { order(action) }
+            .disabled(!enabled).opacity(enabled ? 1 : 0.48)
+    }
+}
+
+struct RouteGuide: View {
+    var body: some View {
+        Text("AeroRoute").font(.display(31))
+        Text("Build the most valuable airline in 15 rounds. Each player starts with $20, three planes and one airport.")
+        part(
+            "First flight",
+            "Tap a number on the map or choose a route from the list. Open a link from your airport for $2–6. Your first plane flies right away. With your other action, add a second plane or reach a new city."
+        )
+        part(
+            "Two actions per round",
+            "Buy an idle plane for $5. Add or move a plane for free. Each airline can fly up to three planes per route. Use ••• to move a spare plane, close a route or upgrade an airport. Reopening between your airports costs $2."
+        )
+        part(
+            "Lock your plan",
+            "Edit or undo until you lock. Nearby players plan at the same time. On one device, pass it to the next player. Once all plans are in, everyone earns income together."
+        )
+        part(
+            "Sharing the passengers",
+            "Each number is demand on that line. A plane carries three passengers, earns $2 per passenger and costs $2 to fly. Demand is shared in proportion to planes. Spare passengers go to the largest fractions, with ties rotating."
+        )
+        part(
+            "Example",
+            "Singapore–Bangkok has six passengers. Your two planes earn $8 after costs if you fly alone. If a rival sends one plane, you carry four passengers and earn $4."
+        )
+        part(
+            "Make connections",
+            "Each pair of routes meeting at a city can carry one extra passenger if both flights have empty seats. The passenger pays on both legs. A hub costs both actions and $8, gets priority and allows up to three connections per pair."
+        )
+        part(
+            "Standings",
+            "Tap the scores to check profit and assets. Count cash, $3 per plane, $1 per new airport, $5 per upgraded hub and $1 per open route. Equal top scores share the win. Rematches rotate starting cities."
+        )
+        part(
+            "Nearby",
+            "One person invites each of the others. Compare every pairing code in person. If a device leaves, play pauses. Reopen the same game in Resume to return to your seat."
+        )
+        #if os(macOS)
+            part(
+                "Keyboard",
+                "Use ⌘L for routes, ⇧⌘M to manage your airline, ⌘I for standings, ⌘Z to undo and ⌘Return to lock. Escape closes a panel or goes back."
+            )
+        #endif
+    }
+
+    private func part(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.label(18)).foregroundStyle(Color.pine)
+            Text(detail).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

@@ -3,6 +3,7 @@ import Foundation
 enum Message: Codable, Equatable, Sendable {
     case hello(Proof)
     case invite(Setup)
+    case route(RouteMessage)
     case fleetInvite(FleetSetup)
     case fleetRematch(FleetSetup)
     case fleetHistory(FleetHistory)
@@ -103,6 +104,7 @@ struct Session {
         let players = us == .black ? [local.pin, remote] : [remote, local.pin]
         let message: Message
         switch kind {
+        case .route: throw GameError.illegal
         case .reversi:
             let setup = Setup(players: players)
             message = rematch ? .rematch(setup) : .invite(setup)
@@ -120,6 +122,7 @@ struct Session {
             guard saved.kind == kind, saved.key == local, saved.peer == remote else { throw GameError.identity }
             phase = .recovering
             switch saved {
+            case .route: throw GameError.illegal
             case .reversi(let match): return .history(try match.history())
             case .fleet(let match): return .fleetHistory(try match.history())
             }
@@ -146,10 +149,10 @@ struct Session {
     }
 
     mutating func rematch(_ store: Store, _ current: inout GameRecord?) throws -> Message {
-        guard let game = current, game.finished, !game.pending, game.key != nil
+        guard let game = current, let side = game.us, game.finished, !game.pending, game.key != nil
         else { throw GameError.illegal }
         switch phase {
-        case .playing: return try offer(us: game.us.other, rematch: true)
+        case .playing: return try offer(us: side.other, rematch: true)
         case .offered: return try install(store, &current)
         default: throw GameError.illegal
         }
@@ -202,13 +205,13 @@ struct Session {
         case (.playing, .ack(let ack)), (.offering, .ack(let ack)), (.offered, .ack(let ack)):
             try acknowledge(ack, store, &current)
         case (.playing, .rematch), (.offering, .rematch), (.playing, .fleetRematch), (.offering, .fleetRematch):
-            guard let game = current, game.finished, !game.pending else { throw GameError.illegal }
-            let next = try proposed(message, us: game.us.other)
+            guard let game = current, let side = game.us, game.finished, !game.pending else { throw GameError.illegal }
+            let next = try proposed(message, us: side.other)
             guard next.stamp.id != game.stamp.id else { throw GameError.invalid }
             if phase == .playing {
                 proposal = next
                 phase = .offered
-            } else if game.us == .white {
+            } else if side == .white {
                 // Crossed offers already imply consent. The previous first player's ID wins.
                 proposal = next
                 return try install(store, &current)
@@ -234,7 +237,7 @@ struct Session {
         case .fleet(var match):
             try store.update(&match) { try $0.acknowledge(ack) }
             current = .fleet(match)
-        case nil: throw GameError.invalid
+        case .route, nil: throw GameError.invalid
         }
     }
 }

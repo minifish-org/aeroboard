@@ -12,13 +12,16 @@ peer_test=""
 case "${1:-}" in
     nearby) peer_test=testSimulatorAgainstMac ;;
     fleet) peer_test=testFleetSimulatorAgainstMac ;;
+    route) peer_test=testRouteSimulatorAgainstGroup ;;
 esac
 if [[ -n "$peer_test" ]]; then swift build -j 2 --build-tests; fi
 
 xcrun simctl bootstatus "$SIM_ID" -b
 xcrun simctl install "$SIM_ID" .build/apple/ui/sim/debug/AeroBoard.app
-if [[ -n "$peer_test" ]]; then
-    # The second Swift client coordinates the two test runners outside the app.
+if [[ "${1:-}" == route-local ]]; then
+    xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testRouteLocal
+elif [[ -n "$peer_test" ]]; then
+    # The Swift peer test coordinates the two test runners outside the app.
     AEROBOARD_SIMULATOR_TEST=1 swift test --skip-build --filter "PeerUITests/$peer_test"
 else
     xcodebuild test-without-building "${options[@]}" \

@@ -69,18 +69,25 @@ final class Radio: @unchecked Sendable {
     var chosen: Peer? { selected.flatMap { links[$0]?.peer } }
     var players: [Player] { Peer.choices(Array(endpoints.keys)) }
 
-    init(queue: DispatchQueue, kind: GameKind, saved: GameRecord?, emit: @escaping (Event) -> Void) throws {
+    convenience init(queue: DispatchQueue, kind: GameKind, saved: GameRecord?, emit: @escaping (Event) -> Void) throws {
         if let saved, saved.key == nil || saved.kind != kind { throw GameError.illegal }
-        self.queue = queue
-        self.emit = emit
-        identity = try Identity()
-        key = saved?.key ?? SigningKey()
-        expected = saved?.peer
         let scope: Peer.Scope
         switch kind {
         case .reversi: scope = saved == nil ? .reversi : .resumeReversi
         case .fleet: scope = saved.map { .resumeFleet($0.stamp.id) } ?? .fleet
+        case .route: throw GameError.illegal
         }
+        try self.init(queue: queue, key: saved?.key ?? SigningKey(), expected: saved?.peer, scope: scope, emit: emit)
+    }
+
+    init(queue: DispatchQueue, key: SigningKey, expected: Bytes?, scope: Peer.Scope, emit: @escaping (Event) -> Void)
+        throws
+    {
+        self.queue = queue
+        self.emit = emit
+        identity = try Identity()
+        self.key = key
+        self.expected = expected
         me = Peer(certificate: identity.certificate, pin: key.pin, scope: scope)
     }
 
@@ -262,7 +269,7 @@ final class Radio: @unchecked Sendable {
         guard let selected, links[selected]?.authenticated == true else { throw GameError.unavailable }
         try write(message, to: selected)
         switch message {
-        case .action, .fleetStep: pending = (message, now, false)
+        case .action, .fleetStep, .route(.history): pending = (message, now, false)
         default: break
         }
     }
