@@ -133,7 +133,7 @@ final class UITests: XCTestCase {
     private func snapshot(_ name: String) {
         #if os(iOS)
             // The app-only capture can use a portrait crop after an iPad
-            // rotation. Capture the isolated simulator's display instead.
+            // rotation. Capture the simulator display including the status bar.
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         #else
             let image = XCTAttachment(screenshot: gameWindow.screenshot())
@@ -149,6 +149,63 @@ final class UITests: XCTestCase {
 
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    // Exercise empty padding with a single physical click, without an accessibility fallback.
+    private func hit(_ name: String, x: CGFloat, y: CGFloat) {
+        let button = app.buttons[name].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 4), "Missing \(name)")
+        let point = button.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        #if os(macOS)
+            point.click()
+        #else
+            point.tap()
+        #endif
+    }
+
+    func testHomeSwitching() {
+        defer { app.terminate() }
+        if supportsWideLayout { useWideLayout(false) }
+        func checkPicker(_ layout: String, saved: Bool) {
+            let tab = app.buttons["Fleet Duel"]
+            let nearby = app.buttons["Nearby"]
+            let start = tab.frame
+            let action = nearby.frame
+            let resume = saved ? app.buttons["Resume"].frame : nil
+            XCTAssertGreaterThanOrEqual(start.height, 44)
+            for (name, marker) in [
+                ("Fleet Duel", "Fleet Duel rules"), ("AeroRoute", "AeroRoute rules"), ("Reversi", "Play AI"),
+            ] {
+                hit(name, x: name == "AeroRoute" ? 0.015 : 0.17, y: name == "AeroRoute" ? 0.5 : 0.95)
+                XCTAssertTrue(app.buttons[marker].waitForExistence(timeout: 3), "One tap should select \(name)")
+                snapshot("\(layout) \(name)")
+                XCTAssertEqual(tab.frame, start, name)
+                XCTAssertEqual(nearby.frame, action, name)
+                if let resume { XCTAssertEqual(app.buttons["Resume"].frame, resume, name) }
+            }
+        }
+        checkPicker("Portrait", saved: false)
+        hit("Same device", x: 0.82, y: 0.12)
+        XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 6))
+        app.buttons["Back"].choose()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+        checkPicker("Saved", saved: true)
+        hit("Resume", x: 0.79, y: 0.86)
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reversi'")).firstMatch.waitForExistence(
+                timeout: 4))
+        app.buttons["Back"].choose()
+        if supportsWideLayout {
+            useWideLayout(true)
+            checkPicker("Wide", saved: true)
+        }
+        hit("Fleet Duel", x: 0.86, y: 0.12)
+        hit("Fleet Duel rules", x: 0.82, y: 0.14)
+        XCTAssertTrue(app.staticTexts["Follow the ripples"].waitForExistence(timeout: 4))
+        app.buttons["Back"].choose()
+        hit("AeroRoute", x: 0.11, y: 0.89)
+        hit("How to play", x: 0.16, y: 0.81)
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 4))
     }
 
     #if os(macOS)

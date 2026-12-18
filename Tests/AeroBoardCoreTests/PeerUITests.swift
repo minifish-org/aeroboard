@@ -81,7 +81,7 @@
             if desktop {
                 try XCTSkipUnless(env["AEROBOARD_DESKTOP_TEST"] == "1", "Run scripts/test-mac.sh fleet or route.")
             } else if env["AEROBOARD_SIMULATOR_TEST"] != "1" || sim == nil {
-                throw XCTSkip("Run scripts/test-ios.sh nearby, fleet or route with a dedicated simulator.")
+                throw XCTSkip("Run scripts/test-ios.sh nearby, fleet or route with an iOS simulator.")
             }
             let runner = Process()
             runner.executableURL = URL(filePath: "/usr/bin/xcodebuild")

@@ -5,54 +5,94 @@ struct Home: View {
     @Environment(Game.self) private var game
     @State private var choosePlayers = false
 
+    private let primaryHeight: CGFloat = 81
+    private let rowHeight: CGFloat = 66
+    private let tabHeight: CGFloat = 52
+
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let wide = size.width >= 740 && size.width > size.height
-            let compact = size.height < 710
-            ScrollView {
-                if wide {
-                    let width = min(1180, size.width - 64)
-                    let column = min(430, max(308, width * 0.37))
-                    let gap = width * 0.033
-                    let art = width - column - gap
-                    VStack(spacing: 30) {
-                        HStack(spacing: 18) {
-                            brand(large: true)
-                            Spacer(minLength: 4)
-                            gamePicker(width: min(width * 0.55, 478)).frame(width: min(width * 0.55, 478))
-                            HelpButton()
-                        }
-                        HStack(spacing: gap) {
-                            cover(width: art, height: max(330, art * 2 / 3))
-                            options(compact: false).frame(width: column)
-                        }
-                    }
-                    .frame(width: width)
-                    .padding(.vertical, 24)
-                    .frame(maxWidth: .infinity, minHeight: size.height)
-                } else {
-                    let width = min(size.width - (compact ? 32 : 40), size.width >= 640 ? 660 : 468)
-                    let saved = !game.screen.games.isEmpty
-                    let reserve: CGFloat = (compact ? 438 : 512) + (saved ? 74 : 0)
-                    let height = min(width * 2 / 3, max(width * 0.39, size.height - reserve))
-                    VStack(spacing: compact ? 10 : 18) {
-                        HStack {
-                            brand(large: width >= 500)
-                            Spacer()
-                            HelpButton().padding(.trailing, -7)
-                        }
-                        gamePicker(width: width)
-                        cover(width: width, height: height)
-                        options(compact: compact)
-                    }
-                    .frame(width: width)
-                    .padding(.vertical, compact ? 8 : 18)
-                    .frame(maxWidth: .infinity, minHeight: size.height)
+            let compact = !wide && size.height < 710
+            let spacing: CGFloat = compact ? 10 : 15
+            // Center against the full menu, including the 44-point difficulty picker.
+            // Fleet Duel has one fewer action. Changing tabs must not move the controls.
+            let rows: CGFloat = game.screen.games.isEmpty ? 2 : 3
+            let menu = primaryHeight + rows * (rowHeight + spacing) + 44 + 12
+            if wide {
+                wideHome(size, menu: menu, spacing: spacing)
+            } else {
+                stackedHome(size, compact: compact, menu: menu, spacing: spacing)
+            }
+        }
+    }
+
+    private func wideHome(_ size: CGSize, menu: CGFloat, spacing: CGFloat) -> some View {
+        let width = min(1180, size.width - 64)
+        let column = min(430, max(308, width * 0.37))
+        let gap = width * 0.033
+        let art = width - column - gap
+        let height = max(330, art * 2 / 3)
+        let picker = min(width * 0.55, 478)
+        let inset = max(16, (size.height - tabHeight - 30 - max(menu, height)) / 2)
+        return VStack(spacing: 30) {
+            HStack(spacing: 18) {
+                brand(large: true)
+                Spacer(minLength: 4)
+                gamePicker(width: picker).frame(width: picker)
+                HelpButton()
+            }
+            .frame(width: width)
+            menuArea(width: width, available: size.width, bottom: 16) {
+                HStack(alignment: .top, spacing: gap) {
+                    cover(width: art, height: height)
+                        .padding(.top, max(0, (menu - height) / 2))
+                    options(spacing: spacing).frame(width: column)
+                        .padding(.top, max(0, (height - menu) / 2))
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
+        .padding(.top, inset)
+    }
+
+    private func stackedHome(_ size: CGSize, compact: Bool, menu: CGFloat, spacing: CGFloat) -> some View {
+        let width = min(size.width - 40, size.width >= 640 ? 660 : 468)
+        let gap: CGFloat = compact ? 10 : 18
+        let margin: CGFloat = compact ? 8 : 18
+        let remaining = size.height - 44 - tabHeight - 3 * gap - menu
+        let height = min(width * 2 / 3, max(width * 0.35, remaining - 2 * margin))
+        return VStack(spacing: gap) {
+            HStack {
+                brand(large: width >= 500)
+                Spacer()
+                HelpButton().padding(.trailing, -7)
+            }
+            .frame(width: width)
+            gamePicker(width: width).frame(width: width)
+            menuArea(width: width, available: size.width, bottom: margin) {
+                VStack(spacing: gap) {
+                    cover(width: width, height: height)
+                    options(spacing: spacing)
+                }
+            }
+        }
+        .padding(.top, max(margin, (remaining - height) / 2))
+    }
+
+    private func menuArea(
+        width: CGFloat, available: CGFloat, bottom: CGFloat, @ViewBuilder content: () -> some View
+    ) -> some View {
+        ScrollView {
+            // A persistent Mac scroll bar can take 17 points from the scroll view.
+            // Align to the same leading edge as the stationary header above it.
+            content()
+                .frame(width: width)
+                .padding(.leading, (available - width) / 2)
+                .padding(.bottom, bottom)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .id(game.selected)
     }
 
     private func brand(large: Bool) -> some View {
@@ -67,11 +107,12 @@ struct Home: View {
     }
 
     private func cover(width: CGFloat, height: CGFloat) -> some View {
-        Cover(kind: game.selected).id(game.selected).frame(width: width, height: height)
+        Cover(kind: game.selected).frame(width: width, height: height)
+            .allowsHitTesting(false)
     }
 
-    private func options(compact: Bool) -> some View {
-        VStack(spacing: compact ? 10 : 15) {
+    private func options(spacing: CGFloat) -> some View {
+        VStack(spacing: spacing) {
             if !game.screen.note.isEmpty { Notice(text: game.screen.note) }
             let route = game.selected == .route
             homeButton(
@@ -83,6 +124,9 @@ struct Home: View {
                 case .fleet: game.send(.fleetDuel)
                 case .reversi: game.send(.nearby)
                 }
+            }
+            if !game.screen.games.isEmpty {
+                homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
             }
             if route {
                 homeButton("Same device", "arrow.triangle.2.circlepath", subtitle: "2–4 players · Pass and play") {
@@ -98,9 +142,6 @@ struct Home: View {
                 homeButton("Same device", "rectangle.split.2x1.fill", subtitle: "Two players · One board") {
                     game.send(.sameDevice)
                 }
-            }
-            if !game.screen.games.isEmpty {
-                homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
             }
             if game.selected != .reversi {
                 introduction(route: route)
@@ -120,7 +161,7 @@ struct Home: View {
     }
 
     private func gamePicker(width: CGFloat) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach([GameKind.reversi, .fleet, .route], id: \.self) { kind in
                 let active = game.selected == kind
                 Button {
@@ -138,15 +179,17 @@ struct Home: View {
                     }
                     .font(.label(width >= 428 ? 16 : 15)).lineLimit(1).minimumScaleFactor(0.86)
                     .foregroundStyle(active ? Color.card : Color.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: tabHeight - 8)
                     .background(active ? Color.ink : Color.clear, in: .rect(cornerRadius: 14))
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 3)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(Press())
                 .accessibilityIdentifier(kind.rawValue)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
-        .padding(4)
         .background(Color.ink.opacity(0.075), in: .rect(cornerRadius: 18))
     }
 
@@ -171,6 +214,7 @@ struct Home: View {
             .padding(18).frame(minHeight: 108)
             .background(Color.card, in: .rect(cornerRadius: 21))
             .overlay { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) }
+            .contentShape(Rectangle())
         }
         .buttonStyle(Press())
         .accessibilityLabel(route ? "AeroRoute rules" : "Fleet Duel rules")
@@ -202,10 +246,11 @@ struct Home: View {
                     .foregroundStyle(primary ? Color.card : Color.pine)
             }
             .padding(.horizontal, 18)
-            .frame(height: primary ? 81 : 66)
+            .frame(height: primary ? primaryHeight : rowHeight)
             .foregroundStyle(primary ? Color.card : Color.ink)
             .background(primary ? Color.pine : Color.card, in: .rect(cornerRadius: 21))
             .overlay { if bordered { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) } }
+            .contentShape(Rectangle())
         }
         .buttonStyle(Press())
         .accessibilityLabel(title)
@@ -274,7 +319,7 @@ private struct Cover: View {
                     startPoint: UnitPoint(x: 0.5, y: 0.46), endPoint: .bottom)
                 HStack(alignment: .bottom, spacing: 0) {
                     Text(kind.rawValue)
-                        .font(.display(width * (kind == .reversi ? 0.145 : 0.131)))
+                        .font(.display(width * 0.131))
                         .tracking(-1.6)
                         .foregroundStyle(Color.paper)
                         .shadow(color: .black.opacity(0.22), radius: 4, y: 2)

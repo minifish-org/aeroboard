@@ -15,8 +15,8 @@ if [[ "${1:-}" == fleet || "${1:-}" == route ]]; then
     exit
 fi
 test_name=testDesktop
-if [[ "${1:-}" == route-local ]]; then
-    test_name=testRouteLocal
+if [[ "${1:-}" == route-local || "${1:-}" == home ]]; then
+    if [[ "$1" == home ]]; then test_name=testHomeSwitching; else test_name=testRouteLocal; fi
     shift
     set -- offline "$@"
 fi

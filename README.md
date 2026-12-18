@@ -74,13 +74,14 @@ The earlier comparison app used its own identifier ending in `.swiftui` and its 
 
 ## Verification
 
-Formatting, building and the default tests work offline. Local network checks require explicit opt-in. The Mac UI tests use the keyboard and pointer and may prompt for XCTest permission. The offline option starts the Reversi process under a network-denying sandbox. The fleet option pairs the Mac UI with a second engine client over Bonjour and TLS. Use `route-local` for pass and play. The `route` test has the UI invite three Swift clients, recover after a forced quit and finish a game. The app then accepts an invitation into a different group. The UI tests install a separate debug build ending in `.testing` and use a fresh save directory per test.
+Formatting, building and the default tests work offline. Local network checks require explicit opt-in. The Mac UI tests use the keyboard and pointer and may prompt for XCTest permission. Use `home` to check that one tap on each tab, including its edge, changes games without moving the controls. The offline option starts the Reversi process under a network-denying sandbox. The fleet option pairs the Mac UI with a second engine client over Bonjour and TLS. Use `route-local` for pass and play. The `route` test has the UI invite three Swift clients, recover after a forced quit and finish a game. The app then accepts an invitation into a different group. The UI tests install a separate debug build ending in `.testing` and use a fresh save directory per test.
 
 ```sh
 xcrun swift-format lint --strict -r Sources Tests apple/UITests.swift Package.swift
 swift build -j 2 -Xswiftc -warnings-as-errors
 swift test -j 2
 AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests
+scripts/test-mac.sh home
 scripts/test-mac.sh offline
 scripts/test-mac.sh fleet
 scripts/test-mac.sh route-local
@@ -88,33 +89,18 @@ scripts/test-mac.sh route
 AEROBOARD_ROUTE_SAMPLES=3000 swift test -c release -j 2 --filter RouteRulesTests
 ```
 
-Use a dedicated simulator for the iOS checks. Set `SIM_ID` to an existing test simulator or create one once with the command below. The example uses the iOS 27.2 runtime. Use `xcrun simctl list runtimes` to find a different installed runtime. The Nearby suites run additional players on the Mac and compare every saved history.
+Reuse the running iPhone or iPad simulator. When one iOS simulator is booted, the test script selects it automatically. If none or several are running, use `xcrun simctl list devices available` and set `SIM_ID` to the UDID of the existing device you want. The script boots that device if needed. It leaves the simulator running. Each test uses the separate AeroBoard test app and fresh saves.
 
 ```sh
-SIM_ID="$(xcrun simctl create 'AeroBoard Swift Test' \
-  com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation \
-  com.apple.CoreSimulator.SimRuntime.iOS-27-2)"
-SIM_ID="$SIM_ID" scripts/test-ios.sh
-SIM_ID="$SIM_ID" scripts/test-ios.sh nearby
-SIM_ID="$SIM_ID" scripts/test-ios.sh fleet
-SIM_ID="$SIM_ID" scripts/test-ios.sh route-local
-SIM_ID="$SIM_ID" scripts/test-ios.sh route
-xcrun simctl shutdown "$SIM_ID"
+scripts/test-ios.sh home
+scripts/test-ios.sh
+scripts/test-ios.sh nearby
+scripts/test-ios.sh fleet
+scripts/test-ios.sh route-local
+scripts/test-ios.sh route
 ```
 
-Repeat on a dedicated iPad simulator. The tests rotate the device during local play, aim and fleet review. Run one simulator at a time on memory-constrained hosts.
-
-```sh
-SIM_ID="$(xcrun simctl create 'AeroBoard iPad Tests' \
-  com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M4 \
-  com.apple.CoreSimulator.SimRuntime.iOS-27-2)"
-SIM_ID="$SIM_ID" scripts/test-ios.sh
-SIM_ID="$SIM_ID" scripts/test-ios.sh fleet
-SIM_ID="$SIM_ID" scripts/test-ios.sh route-local
-SIM_ID="$SIM_ID" scripts/test-ios.sh route
-SIM_ID="$SIM_ID" scripts/test-ios.sh nearby
-xcrun simctl shutdown "$SIM_ID"
-```
+Use an iPad destination for rotation checks during local play, aim and fleet review. The Nearby suites run additional players on the Mac and compare every saved history. They only need one simulator.
 
 For a read-only compatibility check on a nonempty library, set `AEROBOARD_VERIFY_LIBRARY` to its Matches directory and run `swift test -j 2 --filter testExistingLibraryReadOnly`. The opt-in test reports counts. It never writes a game.
 

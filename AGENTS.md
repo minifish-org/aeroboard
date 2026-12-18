@@ -63,7 +63,7 @@ AeroRoute is the original airline strategy game in AeroBoard. Keep it separate f
 
 ## Verification and delivery
 
-Run relevant checks on a Mac with Xcode. Start with the following and record any substitutions. The network test explicitly opts into local discovery. Use an isolated simulator and the UI test procedures in README.md for app changes.
+Run relevant checks on a Mac with Xcode. Start with the following and record any substitutions. The network test explicitly opts into local discovery. Follow the UI test procedures in README.md for app changes. Reuse a running iPhone or iPad simulator by default. Keep test saves separate using the test bundle and its per-test directory. Leave existing simulators and other apps intact.
 
 ```sh
 xcrun swift-format lint --strict -r Sources Tests apple/UITests.swift Package.swift
@@ -73,18 +73,20 @@ AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests
 scripts/apple.sh mac
 scripts/apple.sh sim
 scripts/apple.sh device
+scripts/test-mac.sh home
 scripts/test-mac.sh fleet
 scripts/test-mac.sh route-local
 scripts/test-mac.sh route
-SIM_ID="$SIM_ID" scripts/test-ios.sh fleet
-SIM_ID="$SIM_ID" scripts/test-ios.sh route-local
-SIM_ID="$SIM_ID" scripts/test-ios.sh route
+scripts/test-ios.sh home
+scripts/test-ios.sh fleet
+scripts/test-ios.sh route-local
+scripts/test-ios.sh route
 ```
 
 - Test initial moves, edge wraparound, multi-direction captures, invalid moves, forced passes, early termination, draws, deterministic replay and save round trips. Compare bitboard moves against a simple independent test implementation on generated reachable positions.
 - Run AI self-play with bounded budgets. Assert legal moves, disjoint bitboards, termination and repeatable outcomes under deterministic settings.
 - Test two peers over an in-memory transport. Inject fragmented frames, duplicates, stale actions, invalid turns, dropped acknowledgments, simultaneous invites, incompatible versions, reconnects and divergent histories. Assert identical histories and final scores after recovery.
-- Exercise shared Reversi and Fleet Duel in portrait and landscape on an isolated iPad simulator, including mid-game rotation. Recheck iPhone controls and Mac window resizing.
+- Exercise shared Reversi and Fleet Duel in portrait and landscape on an iPad simulator, including mid-game rotation. Recheck iPhone controls and Mac window resizing.
 - Verify a fresh offline launch and a full AI match with every radio disabled. Check app termination and resume. Verify iPhone, iPad and Mac layouts and controls.
 - For the decisive Nearby test use two physical iPhones in airplane mode with Wi-Fi manually enabled, no joined network, no hotspot and no internet. Record Bluetooth state and any system prerequisites. Test discovery, invitation, a full game, interruption, reconnect and identical final scores. Repeat iPhone to Mac without shared infrastructure. Follow applicable airline rules.
 - Record device models, OS versions, permission state, radio settings, timings and observed failures in docs/validation.md. Simulator, loopback and shared-LAN success do not establish router-free discovery. Keep unsupported configurations explicit.
