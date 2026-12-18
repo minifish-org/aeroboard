@@ -1,7 +1,7 @@
 //! The lobby and consent controls share the same NSH widgets as the board.
 use super::*;
+use aeroboard::app::choices;
 use aeroboard::pairing::Peer;
-use std::collections::BTreeMap;
 
 fn secondary(name: &str, press: impl Fn() + 'static) -> View {
     button(name, press)
@@ -25,18 +25,6 @@ pub(super) fn fork(ui: Ui, w: f32) -> View {
             ui.go(Command::Branch)
         }))
         .child(secondary("Cancel", move || ui.back()))
-}
-
-// Target only full service identifiers. If even the short random suffixes
-// collide, asking one person to refresh is safer than guessing which to dial.
-fn choices(players: &[Peer]) -> BTreeMap<String, Option<Peer>> {
-    let mut list = BTreeMap::new();
-    for &peer in players {
-        list.entry(peer.label())
-            .and_modify(|slot| *slot = None)
-            .or_insert(Some(peer));
-    }
-    list
 }
 
 fn browsing(ui: Ui, me: Peer, players: &[Peer]) -> View {
@@ -178,19 +166,6 @@ pub(super) fn lobby(ui: Ui, w: f32, status: &Status, error: &str) -> View {
         .gap(px(17.))
         .child(navbar(ui, "Nearby", false))
         .child(view().w_full().flex_1().justify_center().child(content))
-}
-
-#[test]
-fn ambiguous_labels_are_never_invitable() {
-    let peer = |suffix| {
-        let service = format!("p1-0000000000000000abcd00{:034x}", suffix);
-        Peer::parse(&service, false).unwrap()
-    };
-    let (a, b) = (peer(1), peer(2));
-    assert_ne!(a, b);
-    assert_eq!(a.label(), b.label());
-    assert_eq!(choices(&[a, b])[&a.label()], None);
-    assert_eq!(choices(&[b])[&b.label()], Some(b));
 }
 
 fn pair_button(name: &str, primary: bool, press: impl Fn() + 'static) -> View {

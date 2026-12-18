@@ -5,6 +5,15 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[features]
+default = ["nsh"]
+nsh = ["dep:nsh-core", "dep:nsh-platform-ios", "dep:nsh-platform-macos"]
+swiftui = []
+
+[[bin]]
+name = "aeroboard"
+required-features = ["nsh"]
+
 [dependencies]
 anyhow = "=1.0.104"
 crossbeam-channel = "=0.5.17"
@@ -18,14 +27,14 @@ tempfile = "=3.27.0"
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 block2 = "=0.6.2"
 dispatch2 = "=0.3.1"
-nsh-core = { version = "=0.10.0", default-features = false }
+nsh-core = { version = "=0.10.0", default-features = false, optional = true }
 tokio = { version = "=1.54.2", features = ["sync"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "=0.10.0", default-features = false }
+nsh-platform-macos = { version = "=0.10.0", default-features = false, optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-nsh-platform-ios = { version = "=0.10.0", default-features = false }
+nsh-platform-ios = { version = "=0.10.0", default-features = false, optional = true }
 
 [profile.dev]
 debug = 1

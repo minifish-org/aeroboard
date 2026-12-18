@@ -1,10 +1,13 @@
-// Native XCTest harness only. The installed app, including its UI, is Rust.
+// Exercise both native front ends with the same black-box assertions.
 import XCTest
+private let swiftUI = ProcessInfo.processInfo.environment["AEROBOARD_UI"] == "swiftui"
+private let bundleID = swiftUI ? "org.minifish.aeroboard.swiftui" : "org.minifish.aeroboard"
 #if os(macOS)
 import AppKit
 private let desktopURL = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent()
-    .appendingPathComponent("target/apple/mac/debug/AeroBoard.app")
+    .appendingPathComponent(swiftUI ? "target/apple/swiftui/mac/debug/AeroBoard SwiftUI.app"
+                                  : "target/apple/mac/debug/AeroBoard.app")
 #endif
 
 @MainActor
@@ -13,7 +16,7 @@ final class UITests: XCTestCase {
     private let app = XCUIApplication(url: desktopURL)
     private let offlinePID = ProcessInfo.processInfo.environment["AEROBOARD_OFFLINE_PID"].flatMap(Int32.init)
     #else
-    private let app = XCUIApplication(bundleIdentifier: "org.minifish.aeroboard")
+    private let app = XCUIApplication(bundleIdentifier: bundleID)
     private let profileID = UUID().uuidString
     #endif
 
@@ -28,7 +31,7 @@ final class UITests: XCTestCase {
             assertOfflineProcess()
             app.activate()
         } else {
-            XCTAssertTrue(NSRunningApplication.runningApplications(withBundleIdentifier: "org.minifish.aeroboard").isEmpty,
+            XCTAssertTrue(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty,
                           "Close AeroBoard before running the desktop test")
             app.launch()
         }
@@ -60,7 +63,7 @@ final class UITests: XCTestCase {
     #if os(macOS)
     private func assertOfflineProcess() {
         if let pid = offlinePID {
-            let instances = NSRunningApplication.runningApplications(withBundleIdentifier: "org.minifish.aeroboard")
+            let instances = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             XCTAssertEqual(instances.map(\.processIdentifier), [pid])
             print("AeroBoard ran with network denied, pid \(pid)")
         }

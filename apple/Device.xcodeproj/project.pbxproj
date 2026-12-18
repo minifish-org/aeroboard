@@ -22,7 +22,7 @@
         };
         B10000000000000000000003 = {
             isa = PBXGroup;
-            children = (B10000000000000000000006, B1000000000000000000000A);
+            children = (B10000000000000000000006, B1000000000000000000000A, B1000000000000000000000D);
             sourceTree = "<group>";
         };
         B10000000000000000000004 = {
@@ -64,7 +64,7 @@
             isa = PBXShellScriptBuildPhase;
             buildActionMask = 2147483647;
             files = ();
-            name = "Stage Rust executable";
+            name = "Stage executable";
             inputPaths = ("$(AEROBOARD_BIN)");
             outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)");
             runOnlyForDeploymentPostprocessing = 0;
@@ -96,8 +96,18 @@
         B1000000000000000000000C = {
             isa = PBXResourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (B1000000000000000000000B);
+            files = (B1000000000000000000000B, B1000000000000000000000E);
             runOnlyForDeploymentPostprocessing = 0;
+        };
+        B1000000000000000000000D = {
+            isa = PBXFileReference;
+            lastKnownFileType = image.jpeg;
+            path = SwiftUI/Alpine.jpg;
+            sourceTree = "<group>";
+        };
+        B1000000000000000000000E = {
+            isa = PBXBuildFile;
+            fileRef = B1000000000000000000000D;
         };
     };
     rootObject = B10000000000000000000001;

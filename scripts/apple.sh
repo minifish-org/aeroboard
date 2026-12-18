@@ -1,12 +1,12 @@
 #!/bin/bash
-# Build a standalone Rust NSH app. All generated files stay under target/.
+# Build a standalone app. The default UI is NSH. All outputs stay under target/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 platform=${1:-mac}
 action=${2:-build}
 profile=${PROFILE:-debug}
 bundle=org.minifish.aeroboard
-args=(--locked --bin aeroboard)
+args=(--locked)
 [[ "$action" == build || "$action" == run ]] || { echo "Expected build or run" >&2; exit 2; }
 case "$profile" in
     debug) ;;
@@ -30,7 +30,6 @@ if [[ "$platform" == device && -n "${IOS_TEAM:-}" ]]; then
     fi
     : "${DEVICE_ID:?Set DEVICE_ID to the target iPhone hardware UDID for automatic signing}"
 fi
-cargo build "${args[@]}"
 target="${CARGO_TARGET_DIR:-target}"
 app="$target/apple/$platform/$profile/AeroBoard.app"
 bin="$target/${triple:+$triple/}$profile/aeroboard"
@@ -38,10 +37,42 @@ stage="$(mktemp -d "${TMPDIR:-/tmp}/aeroboard.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 out="$stage/AeroBoard.app"
 plutil -lint apple/Info.plist
+cp apple/Info.plist "$stage/Info.plist"
+exclude=Alpine.jpg
+case "${AEROBOARD_UI:-nsh}" in
+    nsh) cargo build --bin aeroboard "${args[@]}" ;;
+    swiftui)
+        bundle+=.swiftui
+        app="$target/apple/swiftui/$platform/$profile/AeroBoard SwiftUI.app"
+        exclude=""
+        plutil -replace CFBundleIdentifier -string "$bundle" "$stage/Info.plist"
+        for key in CFBundleDisplayName CFBundleName; do
+            plutil -replace "$key" -string "AeroBoard SwiftUI" "$stage/Info.plist"
+        done
+        case "$platform" in
+            mac) sdk=macosx; arch="arm64-apple-macosx$MACOSX_DEPLOYMENT_TARGET" ;;
+            sim) sdk=iphonesimulator; arch="arm64-apple-ios$IPHONEOS_DEPLOYMENT_TARGET-simulator" ;;
+            device) sdk=iphoneos; arch="arm64-apple-ios$IPHONEOS_DEPLOYMENT_TARGET" ;;
+        esac
+        cargo rustc --lib --crate-type staticlib --no-default-features --features swiftui "${args[@]}"
+        flags=(-D DEBUG)
+        if [[ "$profile" == release ]]; then flags=(-O); fi
+        bin="$stage/aeroboard"
+        xcrun --sdk "$sdk" swiftc -target "$arch" -swift-version 6 -module-name AeroBoardSwift \
+            -parse-as-library -whole-module-optimization -import-objc-header apple/SwiftUI/AeroBoard.h "${flags[@]}" \
+            apple/SwiftUI/*.swift "$target/${triple:+$triple/}$profile/libaeroboard.a" \
+            -framework Network -framework Security -framework CoreFoundation -Xlinker -dead_strip -o "$bin"
+        resources="$out"
+        if [[ "$platform" == mac ]]; then resources="$out/Contents/Resources"; fi
+        mkdir -p "$resources"
+        cp apple/SwiftUI/Alpine.jpg "$resources/"
+        ;;
+    *) echo "AEROBOARD_UI must be nsh or swiftui" >&2; exit 2 ;;
+esac
 if [[ "$platform" != mac ]]; then
     mkdir -p "$out"
     plist="$out/Info.plist"
-    cp apple/Info.plist "$plist"
+    cp "$stage/Info.plist" "$plist"
     plutil -insert UILaunchScreen -json '{}' "$plist"
     plutil -insert UIApplicationSceneManifest -json '{"UIApplicationSupportsMultipleScenes":false}' "$plist"
     plutil -insert UIUserInterfaceStyle -string Light "$plist"
@@ -49,7 +80,7 @@ if [[ "$platform" != mac ]]; then
 fi
 if [[ "$platform" == mac ]]; then
     mkdir -p "$out/Contents/"{MacOS,Resources}
-    cp apple/Info.plist "$out/Contents/Info.plist"
+    cp "$stage/Info.plist" "$out/Contents/Info.plist"
     cp "$bin" "$out/Contents/MacOS/AeroBoard"
     plutil -insert LSMinimumSystemVersion -string 14.0 "$out/Contents/Info.plist"
     icons="$stage/AppIcon.iconset"
@@ -69,6 +100,7 @@ elif [[ "$platform" == device && -n "${IOS_TEAM:-}" ]]; then
         -destination "platform=iOS,id=$DEVICE_ID" -derivedDataPath "$stage/DeviceSigning" \
         -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
         "DEVELOPMENT_TEAM=$IOS_TEAM" "AEROBOARD_BIN=$binary" \
+        "PRODUCT_BUNDLE_IDENTIFIER=$bundle" "EXCLUDED_SOURCE_FILE_NAMES=$exclude" \
         "INFOPLIST_FILE=$plist" "CONFIGURATION_BUILD_DIR=$stage/signed" build
     out="$stage/signed/AeroBoard.app"
     test -f "$out/embedded.mobileprovision"

@@ -11,3 +11,5 @@ pub mod pairing;
 pub mod protocol;
 pub mod rules;
 pub mod store;
+#[cfg(all(feature = "swiftui", any(target_os = "ios", target_os = "macos")))]
+mod swiftui;

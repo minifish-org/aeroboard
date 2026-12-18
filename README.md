@@ -4,6 +4,8 @@ A Reversi table for two nearby travelers on iPhone and Mac. In a [physical retes
 
 For a solo game, the optional opponent uses a small Rust search. It works offline from first launch. There are no model weights, accounts, servers or asset downloads. A human match never starts an AI search.
 
+The default build uses NSH. To try the [SwiftUI comparison build](docs/swiftui.md) alongside it on an Apple silicon Mac, run `AEROBOARD_UI=swiftui PROFILE=release scripts/apple.sh mac run`. The apps have separate saves and share the Rust game and networking implementation. The physical results above cover NSH.
+
 ## Play
 
 - For **Nearby**, turn on Wi-Fi, open Nearby on both devices and allow Local Network if prompted. Pick the name on the other screen. Compare all 12 verification characters in person before accepting on both devices. Cancel if any differ. The inviter starts as Black.
@@ -77,9 +79,9 @@ The test scripts build debug apps and use fresh save directories. The Mac test b
 | Rules and AI | [Bitboards and checked actions](src/rules.rs), [bounded negamax](src/ai.rs). Easy uses depth 1 and 128 nodes, Medium 3 and 4,000, Hard 6 and 40,000. A completed iteration always wins over a partial one. |
 | Games and saves | [Versioned replay and signed actions](src/game.rs), [atomic per-match files](src/store.rs). Keep save files private. Shared saves contain the local pairing key. |
 | Nearby | [TLS verification](src/pairing.rs), [framing](src/framing.rs), [session protocol](src/protocol.rs), [Apple network adapter](src/nearby/). The [trust and recovery notes](docs/nearby.md) specify the canonical digest and limitations. |
-| Application | [Game worker](src/app.rs) and [native screens](src/ui.rs). Board and poster art use the NSH painter. The [icon](apple/AppIcon.svg) is bundled as a local PNG asset. |
+| Application | [Game worker](src/app.rs), [NSH screens](src/ui.rs) and optional [SwiftUI screens](apple/SwiftUI/) with a [local Rust bridge](src/swiftui.rs). The [icon](apple/AppIcon.svg) is bundled as a local PNG asset. |
 
-One Rust package keeps the engine, AI, wire protocol and persistence portable. Apple-only modules contain the radio, app worker and native UI. Both entry points use `AppSource::Rust` in NSH 0.10.0, with default features off. The crate metadata records revision `292a3489fbffc1002c8f6b70df44212d704f5316`. NSH supplies the UIKit scene delegate and AppKit host. The Swift source belongs only to XCTest. There is no embedded browser or JavaScript runtime.
+One Rust package keeps the engine, AI, wire protocol and persistence portable. Apple-only modules contain the radio, app worker and native UI. The default iPhone and Mac entry points use `AppSource::Rust` in NSH 0.10.0, with NSH default features off. The crate metadata records revision `292a3489fbffc1002c8f6b70df44212d704f5316`. NSH supplies the UIKit scene delegate and AppKit host. The optional build uses a SwiftUI scene and omits NSH. There is no embedded browser or JavaScript runtime.
 
 The checked-in icon is ready to build. After changing the SVG, regenerate its 1024 px PNG with `rsvg-convert apple/AppIcon.svg --output=apple/Assets.xcassets/AppIcon.appiconset/AppIcon.png`.
 

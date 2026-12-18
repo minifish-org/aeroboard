@@ -131,8 +131,12 @@ fn opponent(sim: &str, start: SystemTime, test: &mut Child) -> Result<()> {
                     ensure!(recoveries == 3 && result, "Incomplete recovery test");
                     // All moves are already complete. Independently reopen
                     // the two isolated files and compare only public history.
-                    let home =
-                        container(sim, "org.minifish.aeroboard")?.context("Simulator app")?;
+                    let bundle = if std::env::var("AEROBOARD_UI").as_deref() == Ok("swiftui") {
+                        "org.minifish.aeroboard.swiftui"
+                    } else {
+                        "org.minifish.aeroboard"
+                    };
+                    let home = container(sim, bundle)?.context("Simulator app")?;
                     let run = dir.file_name().unwrap().to_str().unwrap();
                     let phone = Store::new(home.join(format!("Library/Caches/test-{run}")));
                     let mac = Store::new(profile.path());

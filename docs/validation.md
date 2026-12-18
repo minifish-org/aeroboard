@@ -2,9 +2,41 @@
 
 ## What the evidence covers
 
+The original device sessions below used **NSH**. The [SwiftUI comparison](#swiftui-comparison) has its own bundle ID, permissions and saves. Sharing the Rust transport does not transfer the hardware results between apps.
+
 The rules, AI, persistence, TLS, two-peer recovery and native UI have been exercised locally. The cross-platform simulator run used an iOS simulator and a Mac worker on **one machine**. Neither that run, a shared LAN, nor the two-Mac-worker probe establishes router-free or airplane-mode operation. The physical checks below track that evidence separately.
 
 Runs on 17 December 2026 used a MacBook Air (Mac16,12, Apple M4, 16 GB), macOS 27.2.1 (26B131), Xcode 27.2 (27B52), iOS SDK 27.2, simulator runtime 27.2 (24B8117), rustc and Cargo 1.100.1. The simulator used host networking. During the large simulator run the host had Wi-Fi on with the default IPv4 route over Wi-Fi, and Bluetooth on. The host's network settings were left unchanged. No Local Network prompt appeared in Play AI. Terminal discovery and simulator success cannot tell us the signed iPhone app's permission state.
+
+## SwiftUI comparison
+
+On 18 December 2026, the optional [SwiftUI build](swiftui.md) used the same Mac, Xcode and SDK, Swift 6.4.2 in Swift 6 language mode and an iPhone SE (3rd generation) simulator on iOS 27.2. The two apps use separate identifiers with no migration. Commands below set `AEROBOARD_UI=swiftui` only for this variant.
+
+- The bridge tests passed with `cargo test --locked --no-default-features --features swiftui --lib`. The test drops the caller’s block, plays C4, checks the E3 reply, rejects a stale tap on a now-legal F2, reopens the same match and verifies callback release. Ambiguous labels yield no invite token.
+- Formatting and Clippy passed with the default features and Clippy also passed with all features. `cargo test --workspace` passed 28 tests. `cargo test --locked --workspace --all-features` passed 30, including the same 28. Each invocation left the four opt-in network tests out. For iOS the native UI is compiled by Swift, so Rust linting used `IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo clippy --locked --lib --target "$TARGET" --no-default-features --features swiftui -- -D warnings` for both `aarch64-apple-ios` and `aarch64-apple-ios-sim`. The corresponding Cargo dependency tree contains no NSH package.
+- `AEROBOARD_UI=swiftui SIM_ID="$SIM_ID" scripts/test-ios.sh` passed both UI cases on the SE. XCTest found exactly 64 squares and the four expected opening targets. It selected Hard and Easy, read the rules, restarted and checked separate saves. The Medium game survived termination after two moves, finished Black 7, White 57 and switched colors on rematch. The simulator used host networking.
+- The first simulator inspection caught an empty cover even though the standalone JPEG was present. After switching to an explicit bundle URL, a fresh launch showed the complete art and both modes. The shared game code did not change for this fix.
+- The first Nearby run finished Black 19, White 45 with identical signed histories, then failed at the **Continue vs AI** button during the rematch interruption. The UI had required recovery to time out before showing that choice. It now stops the search when the player chooses to make a copy, before the separate confirmation. The original 25-second test deadline was retained.
+- The full rerun of `AEROBOARD_UI=swiftui SIM_ID="$SIM_ID" scripts/test-ios.sh nearby` passed. The simulator declined an invitation, invited the Mac worker, compared codes and resumed at action 2 after one background interruption and two terminations. The Mac measured 1.49, 7.26 and 7.04 seconds respectively from interruption to resumed play, including app launch and save selection when relevant. These are local test intervals under host load. They do not measure direct Wi-Fi latency. The second run also reached 62 actions, Black 19, White 45, with identical stored histories and confirmed digests. It switched sides, disconnected, created an independent AI game and read the original final result offline.
+- All three opt-in Mac network tests passed. The longest gap over eight idle seconds was 999 ms. Two local workers resolved simultaneous invitations, resumed after suspension and restart, finished the same signed history, agreed to a rematch and restored the shared game independently of its AI branch.
+- `AEROBOARD_UI=swiftui scripts/test-mac.sh offline` passed in 89.483 s after macOS automation authorization. The first attempt timed out before the test started. XCTest checked the same network-denied process at both ends. It clicked C4, used two Down presses and Return, checked the C5 reply, shrank the window and verified all four corners. Escape, Resume, keyboard play through Black 10, White 54 and Command-R with a color swap passed. An independent check also found 64 distinct accessible coordinates. The final harness omits Mac image attachments because XCTest returned display-sized images on this host. The gameplay assertions are unchanged.
+
+### Packaging and installation
+
+Both optimized SwiftUI bundles passed `codesign --verify --strict`. Their arm64 deployment targets were iOS 17 and macOS 14. The generic iOS Xcode packaging target also staged each variant with `CODE_SIGNING_ALLOWED=NO`. Both staged executables matched their inputs byte for byte. Only SwiftUI included the cover.
+
+| Local optimized bundle | Existing NSH build | SwiftUI build |
+|---|---:|---:|
+| iPhone | 13,688,532 bytes (13.05 MiB) | 4,637,431 bytes (4.42 MiB) |
+| Mac | 15,472,652 bytes (14.76 MiB) | 5,169,232 bytes (4.93 MiB) |
+
+These totals sum regular files in the signed bundles, including the SwiftUI cover. They describe the builds on this Mac. They do not measure memory, App Store download size or a general overhead for either UI framework.
+
+The existing development identity and wildcard provisioning profile covered the registered iPhone 16 Pro on iOS 27.2.1. The optimized comparison was installed over the local developer connection. After updating the build, `devicectl` confirmed both bundle IDs were installed and `device process launch --no-activate` returned a process ID for SwiftUI. This verifies signing and process launch. Foreground interaction, Local Network permission and radio settings were not observed on that phone for this build.
+
+### Physical checks for the comparison
+
+Keep the original app at Home. Open the comparison by its full name, AeroBoard SwiftUI. Start a new match with the other device. A saved game in the older app belongs to that app’s own pairing. Confirm both 12-character codes in person. Repeat the [physical checklist](#required-physical-checks) for a fresh all-radios-off game and for Nearby. Record which UI ran on each device, the permission prompts, radios, network association, interruption point, resumed position and both final scores. A simulator-to-Mac pass is local integration evidence only.
 
 ## First physical iPhone run
 

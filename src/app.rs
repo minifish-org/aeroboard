@@ -1,5 +1,5 @@
-//! One serialized owner of match state and disk I/O. NSH sends intents and
-//! watches immutable, non-secret snapshots. Only searches get a second worker.
+//! One serialized owner of match state and disk I/O. The UI sends intents and
+//! observes non-secret snapshots. Only searches get a second worker.
 use crate::{
     ai::{self, Level},
     game::{Match, MatchId, Stamp},
@@ -12,6 +12,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::{
         Arc,
@@ -61,11 +62,35 @@ pub struct Table {
     pub pending: bool,
 }
 
+// Target only full service identifiers. If even the short random suffixes
+// collide, asking one person to refresh is safer than guessing which to dial.
+pub fn choices(players: &[Peer]) -> BTreeMap<String, Option<Peer>> {
+    let mut list = BTreeMap::new();
+    for &peer in players {
+        list.entry(peer.label())
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(peer));
+    }
+    list
+}
+
 pub fn launch(path: PathBuf) -> (Sender<Command>, watch::Receiver<Screen>) {
-    let (tx, rx) = unbounded();
     let (sink, screens) = watch::channel(Screen::default());
-    thread::spawn(move || Worker::new(Store::new(path)).run(rx, sink));
+    let tx = observe(path, move |screen| {
+        sink.send_replace(screen.clone());
+    });
     (tx, screens)
+}
+
+/// Deliver changed screens serially on the game worker, including the initial
+/// library. Both front ends hand off to their UI thread without blocking here.
+pub(crate) fn observe(
+    path: PathBuf,
+    publish: impl FnMut(&Screen) + Send + 'static,
+) -> Sender<Command> {
+    let (tx, rx) = unbounded();
+    thread::spawn(move || Worker::new(Store::new(path)).run(rx, publish));
+    tx
 }
 
 struct Answer {
@@ -175,8 +200,9 @@ impl Worker {
         }
     }
 
-    fn run(mut self, rx: Receiver<Command>, sink: watch::Sender<Screen>) {
-        sink.send_replace(self.screen());
+    fn run(mut self, rx: Receiver<Command>, mut publish: impl FnMut(&Screen)) {
+        let mut shown = self.screen();
+        publish(&shown);
         loop {
             let inbox = self
                 .room
@@ -208,14 +234,10 @@ impl Worker {
                 self.note = error.to_string();
             }
             let screen = self.screen();
-            sink.send_if_modified(|prev| {
-                if *prev != screen {
-                    *prev = screen;
-                    true
-                } else {
-                    false
-                }
-            });
+            if shown != screen {
+                shown = screen;
+                publish(&shown);
+            }
         }
         self.cancel();
         // A closing process may relaunch into the same save. Dropping the
@@ -489,6 +511,19 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ambiguous_labels_are_never_invitable() {
+        let peer = |suffix| {
+            let service = format!("p1-0000000000000000abcd00{:034x}", suffix);
+            Peer::parse(&service, false).unwrap()
+        };
+        let (a, b) = (peer(1), peer(2));
+        assert_ne!(a, b);
+        assert_eq!(a.label(), b.label());
+        assert_eq!(choices(&[a, b])[&a.label()], None);
+        assert_eq!(choices(&[b])[&b.label()], Some(b));
+    }
 
     #[test]
     fn stale_search_cannot_move_after_suspend_restart_or_navigation() -> Result<()> {
