@@ -88,7 +88,8 @@ struct RouteMarkets: View {
                             ForEach(board.airlines.indices, id: \.self) { i in
                                 let planes = i == me ? service : board.airlines[i].flights[line.id]
                                 if planes > 0 {
-                                    Text("P\(i + 1) ×\(planes)").foregroundStyle(Color.airline(i))
+                                    Text(i == me ? "You ×\(planes)" : "P\(i + 1) ×\(planes)").foregroundStyle(
+                                        Color.airline(i))
                                 }
                             }
                         }
@@ -171,10 +172,12 @@ struct RouteManage: View {
 struct RouteGuide: View {
     var body: some View {
         Text("AeroRoute").font(.display(31))
-        Text("Build the most valuable airline in 15 rounds. Each player starts with $20, three planes and one airport.")
+        Text(
+            "Build the most valuable airline in 15 rounds. Find your player number and starting city at the top left. You start with $20 and three idle planes."
+        )
         part(
             "First flight",
-            "Tap a number on the map or choose a route from the list. Open a link from your airport for $2–6. Your first plane flies right away. With your other action, add a second plane or reach a new city."
+            "Tap a number on the map to preview a route. Open sends one idle plane for a one-time fee. Flights repeat every round. Try Add plane to see how your profit changes. Estimates assume rivals keep their current planes."
         )
         part(
             "Two actions per round",

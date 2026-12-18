@@ -62,6 +62,9 @@ enum RouteAction: Codable, Equatable, Sendable {
 }
 
 struct Airline: Equatable, Sendable {
+    static let planePrice = 5
+    static let planeValue = 3
+
     let home: RouteCity
     private(set) var airports: Set<RouteCity>
     private(set) var hubs: Set<RouteCity> = []
@@ -77,7 +80,7 @@ struct Airline: Equatable, Sendable {
 
     var idle: Int { planes - flights.reduce(0, +) }
     var routes: Int { flights.count { $0 > 0 } }
-    var fleetValue: Int { planes * 3 }
+    var fleetValue: Int { planes * Self.planeValue }
     var airportValue: Int { airports.count - 1 + 5 * hubs.count }
     var assets: Int { cash + fleetValue + airportValue + routes }
 
@@ -100,7 +103,7 @@ struct Airline: Equatable, Sendable {
             else { return nil }
             amount = fee
         case .buy:
-            amount = 5
+            amount = Self.planePrice
         case .add(let i):
             guard flights.indices.contains(i), (1...2).contains(flights[i]), idle > 0 else { return nil }
             amount = 0
@@ -154,18 +157,33 @@ struct Airline: Equatable, Sendable {
 
     fileprivate mutating func settle(_ report: RouteReport) {
         cash += report.net
-        for i in flights.indices { profit[i] += report.earnings[i] }
+        for i in flights.indices { profit[i] += report.lines[i].profit }
     }
 }
 
+/// A single flight market for one airline. Opening fees and aircraft purchases
+/// are paid once, separately from the income on each round's flights.
+struct RouteEarnings: Equatable, Sendable {
+    static let seatsPerPlane = 3
+    static let ticketPrice = 2
+    static let costPerPlane = 2
+
+    let planes, direct, connections: Int
+    var seats: Int { planes * Self.seatsPerPlane }
+    var tickets: Int { direct + connections }
+    var revenue: Int { tickets * Self.ticketPrice }
+    var cost: Int { planes * Self.costPerPlane }
+    var profit: Int { revenue - cost }
+}
+
 struct RouteReport: Equatable, Sendable {
-    let direct, connections, earnings: [Int]
-    var net: Int { earnings.reduce(0, +) }
-    var passengers: Int { direct.reduce(0, +) + transfers }
-    var transfers: Int { connections.reduce(0, +) / 2 }
+    let lines: [RouteEarnings]
+    var net: Int { lines.reduce(0) { $0 + $1.profit } }
+    var passengers: Int { lines.reduce(0) { $0 + $1.direct } + transfers }
+    var transfers: Int { lines.reduce(0) { $0 + $1.connections } / 2 }
 
     init(_ airline: Airline, direct: [Int]) {
-        var free = zip(airline.flights, direct).map { 3 * $0 - $1 }
+        var free = zip(airline.flights, direct).map { RouteEarnings.seatsPerPlane * $0 - $1 }
         var extra = Array(repeating: 0, count: free.count)
         // Every one-stop passenger needs a real spare seat on both legs.
         for upgraded in [true, false] {
@@ -182,10 +200,8 @@ struct RouteReport: Equatable, Sendable {
                 }
             }
         }
-        self.direct = direct
-        connections = extra
-        earnings = airline.flights.indices.map { i in
-            2 * (direct[i] + extra[i] - airline.flights[i])
+        lines = airline.flights.indices.map { i in
+            RouteEarnings(planes: airline.flights[i], direct: direct[i], connections: extra[i])
         }
     }
 }
@@ -227,7 +243,7 @@ struct RouteBoard: Equatable, Sendable {
     static func passengers(demand: Int, planes: [Int], first: Int) -> [Int] {
         let total = planes.reduce(0, +)
         if total == 0 { return planes }
-        let seats = min(total * 3, demand)
+        let seats = min(total * RouteEarnings.seatsPerPlane, demand)
         var result = planes.map { seats * $0 / total }
         let left = seats - result.reduce(0, +)
         if left > 0 {
@@ -242,10 +258,15 @@ struct RouteBoard: Equatable, Sendable {
         return result
     }
 
-    /// All orders read the same opening position. No mutation until all validate.
-    mutating func settle(_ plans: [[RouteAction]]) throws {
-        guard !finished, plans.count == airlines.count else { throw GameError.illegal }
-        var next = try zip(airlines, plans).map { try $0.planning($1) }
+    /// Only the local draft changes. Rivals keep their last public deployments,
+    /// even if someone has privately locked a new plan on this device.
+    func forecast(for seat: Int, flying airline: Airline) -> RouteReport {
+        var next = airlines
+        next[seat] = airline
+        return traffic(next)[seat]
+    }
+
+    private func traffic(_ next: [Airline]) -> [RouteReport] {
         var direct = Array(repeating: Array(repeating: 0, count: RouteLine.all.count), count: next.count)
         for line in RouteLine.all {
             let planes = next.map { $0.flights[line.id] }
@@ -253,7 +274,14 @@ struct RouteBoard: Equatable, Sendable {
                 demand: line.demand, planes: planes, first: (completed + line.id) % next.count)
             for seat in next.indices { direct[seat][line.id] = split[seat] }
         }
-        reports = next.indices.map { RouteReport(next[$0], direct: direct[$0]) }
+        return next.indices.map { RouteReport(next[$0], direct: direct[$0]) }
+    }
+
+    /// All orders read the same opening position. No mutation until all validate.
+    mutating func settle(_ plans: [[RouteAction]]) throws {
+        guard !finished, plans.count == airlines.count else { throw GameError.illegal }
+        var next = try zip(airlines, plans).map { try $0.planning($1) }
+        reports = traffic(next)
         for i in next.indices { next[i].settle(reports[i]) }
         airlines = next
         completed += 1

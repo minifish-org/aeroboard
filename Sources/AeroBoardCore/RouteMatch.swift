@@ -116,6 +116,13 @@ struct RouteMatch: Equatable, Sendable {
         board.completed < history.rows.count ? history.rows[board.completed] : Array(repeating: nil, count: setup.count)
     }
 
+    /// Keep showing our own plan while Nearby peers decide. A shared screen
+    /// has no permanent seat and must never show a previous player's draft.
+    var lockedOrders: [RouteAction]? {
+        guard let seat else { return nil }
+        return secret?.orders ?? row[seat]?.plan?.orders
+    }
+
     var turn: RouteTurn? {
         guard !board.finished, let player = seat ?? row.firstIndex(of: nil), row[player] == nil else { return nil }
         return RouteTurn(position: position, seat: player)

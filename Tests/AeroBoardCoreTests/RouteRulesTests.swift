@@ -34,6 +34,74 @@ final class RouteRulesTests: XCTestCase {
         XCTAssertEqual(board.reports.map(\.net), [8, 8, 0, 0])
     }
 
+    func testSingaporeToBangkokEstimateSeparatesPurchasesAndProfit() throws {
+        var board = try RouteBoard(count: 2)
+        let start = board
+        let opening = try board.airlines[0].planning([.open(9)])
+        XCTAssertEqual(opening.cash, 17)
+        let first = board.forecast(for: 0, flying: opening).lines[9]
+        XCTAssertEqual(first, RouteEarnings(planes: 1, direct: 3, connections: 0))
+        XCTAssertEqual([first.seats, first.revenue, first.cost, first.profit], [3, 6, 2, 4])
+        let purchase = try opening.planning([.buy])
+        XCTAssertEqual(purchase.cash, 12)
+        XCTAssertEqual(board.forecast(for: 0, flying: purchase).lines[9], first)
+        let two = try opening.planning([.add(9)])
+        let full = board.forecast(for: 0, flying: two).lines[9]
+        XCTAssertEqual([full.seats, full.tickets, full.revenue, full.cost, full.profit], [6, 6, 12, 4, 8])
+        XCTAssertEqual(board, start)
+        try board.settle([[.open(9), .add(9)], []])
+        XCTAssertEqual(board.airlines[0].cash, 25)
+        let tooMany = try board.airlines[0].planning([.add(9)])
+        let extra = board.forecast(for: 0, flying: tooMany).lines[9]
+        XCTAssertEqual([extra.seats, extra.tickets, extra.revenue, extra.cost, extra.profit], [9, 6, 12, 6, 6])
+        try board.settle([[.add(9)], []])
+        XCTAssertEqual(board.reports[0].lines[9], extra)
+    }
+
+    func testForecastUsesPublicRivalsAndRealConnectingSeats() throws {
+        var board = try RouteBoard(count: 2)
+        try board.settle([[.open(9), .add(9)], [.open(2), .open(4)]])
+        try board.settle([[.buy], [.buy]])
+        let plan: [RouteAction] = [.open(11), .add(11)]
+        let draft = try board.airlines[0].planning(plan)
+        let before = board.forecast(for: 0, flying: draft)
+        XCTAssertEqual(before.lines[9].direct, 6)
+        XCTAssertEqual(before.transfers, 0)
+        try board.settle([plan, [.open(8), .open(9)]])
+        let after = board.forecast(for: 0, flying: board.airlines[0])
+        XCTAssertEqual(after.lines[9], RouteEarnings(planes: 2, direct: 4, connections: 1))
+        XCTAssertEqual(after.lines[11].connections, 1)
+        XCTAssertEqual(after.lines[9].profit, 6)
+        XCTAssertEqual(after.transfers, 1)
+        try board.settle([[], []])
+        XCTAssertEqual(after, board.reports[0])
+    }
+
+    func testForecastRotatesSharedDemandAndSeparatesIdleAircraftFromIncome() throws {
+        var board = try RouteBoard(count: 3)
+        try board.settle([[], [.open(2), .open(4)], [.open(4), .add(4)]])
+        try board.settle([[], [.add(4)], []])
+        var sales = Set<Int>()
+        while !board.finished {
+            let current = board.airlines[1]
+            let estimate = board.forecast(for: 1, flying: current)
+            sales.insert(estimate.lines[4].direct)
+            if board.completed == 14 {
+                let bought = try current.planning([.buy])
+                let withPurchase = board.forecast(for: 1, flying: bought)
+                XCTAssertEqual(withPurchase, estimate)
+                let score = current.assets + estimate.net
+                XCTAssertEqual(bought.assets + withPurchase.net, score - 2)
+                try board.settle([[], [.buy], []])
+                XCTAssertEqual(board.airlines[1].assets, score - 2)
+            } else {
+                try board.settle([[], [], []])
+            }
+            XCTAssertEqual(board.reports[1], estimate)
+        }
+        XCTAssertEqual(sales, [3, 4])
+    }
+
     func testDeployReassignCloseAndReopen() throws {
         let first = try Airline(home: .sin).planning([.open(9), .add(9)])
         let two = try first.planning([.open(11), .move(from: 9, to: 11)])
@@ -88,8 +156,8 @@ final class RouteRulesTests: XCTestCase {
         direct[9] = 2
         let tight = RouteReport(bkk, direct: direct)
         XCTAssertEqual(tight.transfers, 1)
-        XCTAssertEqual(tight.connections[11], 1)
-        XCTAssertEqual(tight.connections[8], 0)
+        XCTAssertEqual(tight.lines[11].connections, 1)
+        XCTAssertEqual(tight.lines[8].connections, 0)
         direct[9] = 3
         XCTAssertEqual(RouteReport(bkk, direct: direct).transfers, 0)
     }
@@ -121,7 +189,7 @@ final class RouteRulesTests: XCTestCase {
                     for (airline, report) in zip(board.airlines, board.reports) {
                         XCTAssertGreaterThanOrEqual(airline.idle, 0)
                         for i in airline.flights.indices {
-                            XCTAssertLessThanOrEqual(report.direct[i] + report.connections[i], 3 * airline.flights[i])
+                            XCTAssertLessThanOrEqual(report.lines[i].tickets, 3 * airline.flights[i])
                         }
                     }
                 }

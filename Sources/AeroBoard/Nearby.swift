@@ -47,7 +47,8 @@ struct NearbyPage: View {
                     VStack(spacing: 5) {
                         Image(systemName: seat < room.count ? "airplane" : "plus")
                             .font(.label(19))
-                        Text(seat == room.seat ? "You" : "P\(seat + 1)").font(.label(14))
+                        Text(seat == room.seat ? "You · P\(seat + 1)" : "P\(seat + 1)").font(.label(14))
+                            .lineLimit(1).minimumScaleFactor(0.76)
                     }
                     .frame(maxWidth: .infinity, minHeight: 62)
                     .foregroundStyle(seat < room.count ? Color.card : Color.mutedInk)

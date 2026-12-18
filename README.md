@@ -15,9 +15,11 @@ iPad and Mac share the same layouts. In a wide window the home screen places the
 ### AeroRoute
 
 - Choose **Same device** and a player count, or open **Nearby** on each of two to four devices. One person invites the others individually. Both people verify the pairing code each time. Compare the group code and player count, then the inviter taps **Start with … players**. Keep that device in the game.
-- Each person runs an independent airline. Tap a number on the map to pick a route, a city to browse its connections or the list to review every market. Numbers show direct demand. Open a link from your starting airport and add a plane or open a second link. Use **•••** to move or park planes, close service or upgrade a hub.
+- Find **You · P1** (or your own number) at the top left. The person symbol on the map marks your starting city. Your player number stays with you when a rematch rotates cities. The highest total assets after round 15 win.
+- Tap a number to see how many people want to fly that route each round. **Open** charges once and sends one idle plane. It flies again every round. **Add plane** uses a spare you already own. **Buy plane** spends $5 and leaves the new plane idle until you assign it. Tap a city for nearby routes or use **•••** to move planes, close a route or upgrade a hub.
+- Each group of three seats represents one plane. The route card shows ticket income less flight costs. From Singapore, try **Open** on the 6 to Bangkok. Three $2 tickets less one $2 flight give $4. Try **Add plane** for a projected $8, then **Undo** to compare. Estimates assume rivals keep their current flights. Your projected assets include all routes and one-time spending.
 - Spend up to two actions and **Lock plan**. All Nearby players can plan at once. On one device, hand it to the next player before revealing their screen. Only locked plans are saved. Once everyone locks, all devices settle demand, connections and operating costs. Tap the score strip for a breakdown.
-- After 15 rounds the highest total assets win. Ties share victory. A new group game requires everyone’s consent. Rematches rotate starting offices. See [rules and examples](docs/aeroroute.md) and [group recovery](docs/nearby.md#aeroroute-groups).
+- Nearby results distinguish your player number from your finishing place. Saved Nearby games show your assets. Shared games show the leading total. Ties share victory. A rematch needs everyone's consent. See [rules and examples](docs/aeroroute.md) and [group recovery](docs/nearby.md#aeroroute-groups).
 - On Mac use ⌘L for routes, ⇧⌘M for management, ⌘I for standings, ⌘Z to undo and ⌘Return to lock a plan.
 
 ### Fleet Duel

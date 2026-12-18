@@ -34,6 +34,8 @@ final class RouteHistoryTests: XCTestCase {
             XCTAssertThrowsError(try games[i].submit([], for: turn))
             XCTAssertNil(games[i].turn)
             XCTAssertNil(games[i].row[i]?.plan)
+            XCTAssertEqual(games[i].lockedOrders, [.buy])
+            XCTAssertEqual(try RouteMatch(restoring: games[i].archive).lockedOrders, [.buy])
             XCTAssertNotNil(games[i].archive.secret)
             XCTAssertEqual(try RouteMatch(restoring: games[i].archive), games[i])
         }
@@ -45,6 +47,7 @@ final class RouteHistoryTests: XCTestCase {
         try games[0].merge(games[3].history)
         XCTAssertEqual(games[0].row[0]?.plan?.orders, [.buy])
         XCTAssertNil(games[0].archive.secret)
+        XCTAssertEqual(games[0].lockedOrders, [.buy])
         let revealed = games[0]
         for i in [3, 1, 2] {
             try games[i].merge(revealed.history)
@@ -59,6 +62,7 @@ final class RouteHistoryTests: XCTestCase {
             try games[i].merge(end)
             XCTAssertEqual(games[i].history, end)
             XCTAssertEqual(games[i].board.completed, 1)
+            XCTAssertNil(games[i].lockedOrders)
             XCTAssertEqual(games[i].board.airlines.map(\.cash), [15, 15, 15, 15])
             XCTAssertEqual(games[i].board, games[0].board)
             XCTAssertEqual(games[i].position, games[0].position)
@@ -138,6 +142,13 @@ final class RouteHistoryTests: XCTestCase {
             for i in 1..<4 { try games[i].merge(final) }
             XCTAssertEqual(games[0].board.completed, round + 1)
         }
+        for (seat, game) in games.enumerated() {
+            let mine = game.board.airlines[seat]
+            let save = GameRecord.route(game).summary
+            XCTAssertTrue(save.detail.contains("You · P\(seat + 1) \(mine.home.code)"))
+            XCTAssertEqual(save.score, "$\(mine.assets)")
+            XCTAssertEqual(save.scoreLabel, "Your assets $\(mine.assets)")
+        }
         let message = Message.route(.history(games[0].history))
         let frame = try Frames.encode(message)
         print("AeroRoute 60 signed orders, \(frame.count) framed bytes")
@@ -182,6 +193,7 @@ final class RouteHistoryTests: XCTestCase {
                         $0.table?.board.completed == round && $0.table?.turn?.seat == seat
                     }
                     XCTAssertNil(room.nearby)
+                    XCTAssertNil(room.table?.lockedOrders)
                     let turn = try XCTUnwrap(room.table?.turn)
                     client.send(.plan(turn, round == 0 ? [.buy] : []))
                     client.send(.plan(turn, [.buy]))
@@ -192,6 +204,8 @@ final class RouteHistoryTests: XCTestCase {
                         guard case .route(let saved) = try client.store.loadRecord(id) else { return XCTFail() }
                         XCTAssertNil(saved.key)
                         XCTAssertNil(saved.archive.secret)
+                        XCTAssertNil(saved.lockedOrders)
+                        XCTAssertFalse(GameRecord.route(saved).summary.detail.contains("You"))
                         XCTAssertNil(saved.row[0]?.signature)
                         XCTAssertEqual(saved.turn?.seat, 1)
                         client.send(.resume(id.hex))

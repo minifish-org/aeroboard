@@ -13,6 +13,22 @@ Each airline privately drafts up to two action points on its own screen. Plans c
 - Close a route and return all its planes to reserve. Keep a last route if you lack the $2 to reopen it. While grounded, keep enough cash to open at least one route.
 - Upgrade an airport to a hub for $8 and both points. Every other action costs one point. Moving, adding and closing cost no cash.
 
+## Reading the map
+
+The top left shows **You**, your player number and your starting city. A person symbol marks your base. In Nearby a rematch keeps the same player numbers and rotates the cities. On a shared screen **You** follows the player who accepted the handoff.
+
+Pick Singapore–Bangkok to try the first flight. The 6 on the line means six people want a direct ticket each round. **If opened** previews one plane. The $3 to open from Singapore comes out of cash once. After that the flight runs automatically. With no rivals or transfers the numbers are as follows.
+
+| Planes flying | Tickets sold | Fares | Flying costs | Profit per round |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 of 3 seats | $6 | $2 | $4 |
+| 2 | 6 of 6 seats | $12 | $4 | $8 |
+| 3 | 6 of 9 seats | $12 | $6 | $6 |
+
+Every group of three symbols is one plane. An outline marks an empty seat and a turning arrow marks a transfer. The route estimate uses the proposed flights for your airline and the other airlines' last settled flights. It includes the current round's tie order and available connections across the map. A sealed plan from another player never enters your estimate. The actual results appear after everyone locks.
+
+The estimate under **Lock plan** is your total assets after this round, including purchases and profit on all routes in your draft. A plane bought with the last action of round 15 stays idle. You pay $5 and add $3 of aircraft value, reducing the final score by $2. You can leave the action unused.
+
 ## Settlement
 
 1. Apply each plan in its declared order. Deduct purchases before anyone earns income.

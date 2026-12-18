@@ -78,7 +78,10 @@ struct RouteMap: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(Press())
-                    .accessibilityLabel(city.name + (airline.hubs.contains(city) ? ", hub" : "") + ", routes")
+                    .accessibilityLabel(
+                        city.name + (city == airline.home ? ", your base, P\(player + 1)" : "")
+                            + (airline.hubs.contains(city) ? ", hub" : "") + ", routes"
+                    )
                     .accessibilityIdentifier("Airport \(city.code)")
                     .position(city.point(size))
                 }
@@ -122,6 +125,9 @@ struct RouteMap: View {
         let selectedLine = RouteLine.all[selected]
         let endpoint = selectedLine.a == city || selectedLine.b == city
         return HStack(spacing: 2) {
+            if city == airline.home {
+                Image(systemName: "person.fill").font(.system(size: 10 * scale))
+            }
             if airline.hubs.contains(city) {
                 Image(systemName: "star.fill").font(.system(size: 9 * scale))
             }

@@ -67,12 +67,18 @@ struct SavedGame: Identifiable, Sendable {
         case .route(let game):
             title = "AeroRoute · \(game.setup.count) players"
             sequence = game.board.completed
-            let mode = game.seat.map { "P\($0 + 1) · Nearby" } ?? "Same device"
             let status = finished ? "Final" : "Round \(min(sequence + 1, RouteBoard.rounds))"
-            detail = "\(status) · \(mode)"
-            let top = game.board.airlines.map(\.assets).max() ?? 0
-            score = "$\(top)"
-            scoreLabel = "Top assets $\(top)"
+            if let seat = game.seat {
+                let me = game.board.airlines[seat]
+                detail = "\(status) · Nearby · You · P\(seat + 1) \(me.home.code)"
+                score = "$\(me.assets)"
+                scoreLabel = "Your assets $\(me.assets)"
+            } else {
+                detail = "\(status) · Same device"
+                let top = game.board.airlines.map(\.assets).max() ?? 0
+                score = "$\(top)"
+                scoreLabel = "Top assets $\(top)"
+            }
         case .fleet(let game):
             title = kind.rawValue
             sequence = game.sea.shots.count

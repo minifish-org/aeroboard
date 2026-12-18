@@ -20,6 +20,7 @@ struct RouteTable: Sendable {
     let position: Stamp
     let turn: RouteTurn?
     let locked: [Bool]
+    let lockedOrders: [RouteAction]?
     let seat: Int?
     let agreed: Bool
     let connected: Bool
@@ -100,7 +101,7 @@ final class RouteRoom {
         let table = game.map {
             RouteTable(
                 board: $0.board, position: $0.position, turn: $0.turn,
-                locked: $0.row.map { $0 != nil }, seat: $0.seat, agreed: $0.agreed,
+                locked: $0.row.map { $0 != nil }, lockedOrders: $0.lockedOrders, seat: $0.seat, agreed: $0.agreed,
                 connected: key == nil || active == $0.position)
         }
         return RouteScreen(
