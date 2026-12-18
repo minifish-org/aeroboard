@@ -63,7 +63,7 @@ enum GameRecord: Equatable, Sendable {
             SavedGame(
                 id: stamp.id.hex, us: us, level: game.level, branch: game.source != nil,
                 finished: finished, firstScore: game.board.score(.black), secondScore: game.board.score(.white),
-                sequence: game.log.count)
+                sequence: game.log.count, sameDevice: game.sameDevice)
         case .fleet(let game):
             SavedGame(
                 id: stamp.id.hex, us: us, level: nil, branch: false, finished: finished && !pending,
@@ -76,7 +76,7 @@ enum GameRecord: Equatable, Sendable {
         guard us == old.us, key == old.key else { return false }
         switch (old, self) {
         case (.reversi(let a), .reversi(let b)):
-            return a.setup == b.setup && a.level == b.level && a.source == b.source
+            return a.setup == b.setup && a.sameDevice == b.sameDevice && a.level == b.level && a.source == b.source
                 && b.log.starts(with: a.log) && b.confirmed >= a.confirmed
         case (.fleet(let a), .fleet(let b)):
             return a.setup == b.setup && b.log.starts(with: a.log) && b.confirmed >= a.confirmed

@@ -196,6 +196,8 @@ struct FleetLegend: View {
 
 struct FleetGrid: View {
     let width: CGFloat
+    var chartName = ""
+    var identifierPrefix = ""
     let layout: FleetLayout?
     let selectedShip: Int?
     let shots: [FleetShot]
@@ -245,7 +247,7 @@ struct FleetGrid: View {
             focused = interactive
         }
         #if os(macOS)
-            .focusable()
+            .focusable(interactive)
             .focusEffectDisabled()
             .focused($focused)
             .onAppear { focused = interactive }
@@ -347,8 +349,8 @@ struct FleetGrid: View {
                 mark.accessibilityElement(children: .ignore)
             }
         }
-        .accessibilityIdentifier(name)
-        .accessibilityLabel(name + ", " + description)
+        .accessibilityIdentifier(identifierPrefix + name)
+        .accessibilityLabel(chartName + name + ", " + description)
     }
 
     private func label(at i: Int, shot: FleetShot?) -> String {

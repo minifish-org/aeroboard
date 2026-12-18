@@ -1,5 +1,10 @@
 import Foundation
 
+func localResult(black: Int, white: Int) -> String {
+    if black == white { return "Draw" }
+    return black > white ? "Black wins" : "White wins"
+}
+
 struct Table: Sendable {
     let id, digest: String
     let position: Stamp
@@ -7,6 +12,7 @@ struct Table: Sendable {
     let black, white, legal: UInt64
     let turn, us: Side
     let level: Level?
+    let sameDevice: Bool
     let last: Int?
     let lastSide, passed: Side?
     let finished, pending: Bool
@@ -51,9 +57,12 @@ struct SavedGame: Identifiable, Sendable {
     let firstScore, secondScore, sequence: Int
 
     var kind: GameKind = .reversi
+    var sameDevice = false
+    var isNearby: Bool { !sameDevice && level == nil }
 
     var title: String {
         if kind == .fleet { return kind.rawValue }
+        if sameDevice { return "Reversi · Same device" }
         let opponent = level.map { $0.name + " AI" } ?? "Nearby"
         return branch ? "Local copy · " + opponent : "Reversi · " + opponent
     }
@@ -62,6 +71,11 @@ struct SavedGame: Identifiable, Sendable {
         if kind == .fleet {
             if finished { return (firstScore == 9 ? "Victory" : "Defeat") + " · \(sequence) shots" }
             return sequence == 0 ? "Preparing fleets" : "\(sequence) shots · Your hits first"
+        }
+        if sameDevice {
+            if finished { return localResult(black: firstScore, white: secondScore) }
+            let next: Side = sequence.isMultiple(of: 2) ? .black : .white
+            return "Move \(sequence) · \(next.name) to play"
         }
         return (finished ? "Final" : "Move \(sequence)") + " · You are " + us.name
     }
@@ -123,7 +137,10 @@ extension Table {
             last = nil
             lastSide = nil
         }
-        passed = match.log.suffix(2).lastIndex { $0.action == .pass }.map { $0.isMultiple(of: 2) ? .black : .white }
+        // A computer may already have replied by the next render. On a shared
+        // board the very next tap belongs to a human and clears the pass notice.
+        let recent = match.log.suffix(match.sameDevice ? 1 : 2)
+        passed = recent.lastIndex { $0.action == .pass }.map { $0.isMultiple(of: 2) ? .black : .white }
         black = board.black
         white = board.white
         position = match.stamp
@@ -133,8 +150,9 @@ extension Table {
         us = match.us
         turn = board.turn
         level = match.level
+        sameDevice = match.sameDevice
         pending = match.pending
         finished = board.finished
-        legal = playable && !pending && turn == us ? board.legal : 0
+        legal = playable && !pending && match.humanTurn ? board.legal : 0
     }
 }

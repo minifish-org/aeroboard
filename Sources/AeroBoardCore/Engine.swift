@@ -3,6 +3,7 @@ import Foundation
 enum Command: Sendable {
     case home
     case new(Level)
+    case sameDevice
     case resume(String)
     case place(Stamp, Int)
     case rematch
@@ -190,6 +191,7 @@ final class Engine: @unchecked Sendable {
             exitGame()
             library = try store.list()
         case .new(let level): try start(Match(level))
+        case .sameDevice: try start(Match(playerOne: .black))
         case .resume(let id):
             guard let bytes = Bytes(hex: id) else { throw GameError.damaged }
             let game = try store.loadRecord(bytes)
@@ -200,7 +202,7 @@ final class Engine: @unchecked Sendable {
             if nearby && (!game.finished || game.pending) { try connect() }
         case .place(let stamp, let square):
             guard playable, let match, match.stamp == stamp, !match.pending,
-                match.us == match.board.turn, match.board.applying(.place(square)) != nil
+                match.humanTurn, match.board.applying(.place(square)) != nil
             else { return }
             try play(.place(square))
         case .nearby, .fleetDuel:
@@ -252,7 +254,9 @@ final class Engine: @unchecked Sendable {
                 try start(match.branch(.medium))
             }
         case .rematch:
-            if let game = match, let level = game.level {
+            if let game = match, game.sameDevice {
+                try start(Match(playerOne: game.board.finished ? game.us.other : game.us))
+            } else if let game = match, let level = game.level {
                 try start(Match(level, us: game.board.finished ? game.us.other : .black))
             } else if current?.finished == true, current?.pending == false, var session,
                 session.phase == .playing || session.phase == .offered
@@ -290,7 +294,7 @@ final class Engine: @unchecked Sendable {
             return
         }
         guard let game = match, !game.pending else { return }
-        if game.board.mustPass && (game.level != nil || game.board.turn == game.us) {
+        if game.board.mustPass && (game.key == nil || game.humanTurn) {
             try play(.pass)
         }
         guard let current = match, let level = current.level, current.board.turn != current.us,

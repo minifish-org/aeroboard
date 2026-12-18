@@ -123,6 +123,7 @@ private struct Position: Codable, Equatable, Sendable {
 /// A log and its local ownership metadata. Only the signed log can cross the network.
 struct Match: Codable, Equatable, Sendable {
     private enum Opponent: Equatable, Codable, Sendable {
+        case sameDevice
         case computer(level: Level, source: Bytes?)
         case nearby(key: SigningKey, confirmed: Int)
     }
@@ -134,6 +135,8 @@ struct Match: Codable, Equatable, Sendable {
     var log: [Ply] { game.log }
     var board: Board { game.board }
     var stamp: Stamp { game.stamp }
+    var sameDevice: Bool { opponent == .sameDevice }
+    var humanTurn: Bool { sameDevice || board.turn == us }
     var level: Level? {
         if case .computer(let level, _) = opponent { return level }
         return nil
@@ -153,6 +156,14 @@ struct Match: Codable, Equatable, Sendable {
     }
     var pending: Bool { confirmed != log.count }
 
+    // With two local players, us records the seat of Player 1. Both sides
+    // use the same board and the same unsigned, replayable action log.
+    init(playerOne: Side) throws {
+        game = try Position(Setup())
+        us = playerOne
+        opponent = .sameDevice
+    }
+
     init(_ level: Level, us: Side = .black, id: Bytes = .randomID()) throws {
         game = try Position(Setup(id: id))
         self.us = us
@@ -169,6 +180,8 @@ struct Match: Codable, Equatable, Sendable {
     func validate() throws {
         guard try Position(setup, replay: log) == game else { throw GameError.damaged }
         switch opponent {
+        case .sameDevice:
+            guard setup.players == nil else { throw GameError.damaged }
         case .computer(_, let source):
             guard setup.players == nil, source != setup.id, source == nil || source?.count == 16
             else { throw GameError.damaged }

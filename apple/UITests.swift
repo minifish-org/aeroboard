@@ -1,5 +1,9 @@
 import XCTest
 
+#if os(iOS)
+    import UIKit
+#endif
+
 private let bundleID = "org.minifish.aeroboard.testing"
 #if os(macOS)
     import AppKit
@@ -36,11 +40,63 @@ final class UITests: XCTestCase {
                 app.launch()
             }
         #else
+            if isPad { XCUIDevice.shared.orientation = .portrait }
             app.launchEnvironment["AEROBOARD_SAVES"] = "Library/Caches/test-\(profileID)"
             app.launch()
         #endif
         XCTAssertTrue(app.buttons["Play AI"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Resume"].exists)
+    }
+
+    #if os(iOS)
+        private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+        private func rotate(_ direction: UIDeviceOrientation) {
+            XCUIDevice.shared.orientation = direction
+            // UIKit may announce an orientation before the accessibility tree
+            // publishes the new window bounds, especially after a cold resume.
+            let deadline = Date(timeIntervalSinceNow: 5)
+            var frame = app.windows.firstMatch.frame
+            while (frame.width > frame.height) != direction.isLandscape && Date() < deadline {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+                frame = app.windows.firstMatch.frame
+            }
+            if (frame.width > frame.height) != direction.isLandscape { snapshot("After rotation") }
+            XCTAssertEqual(frame.width > frame.height, direction.isLandscape, "Window bounds \(frame)")
+            XCTAssertGreaterThan(min(frame.width, frame.height), 550, "Expected a native iPad window")
+        }
+    #endif
+
+    private var supportsWideLayout: Bool {
+        #if os(macOS)
+            true
+        #else
+            isPad
+        #endif
+    }
+
+    private func useWideLayout(_ wide: Bool) {
+        #if os(macOS)
+            // A previous launch can leave either a narrow or a wide window.
+            // If one edge hits the screen, grow the rest from the other edge.
+            let window = app.windows.firstMatch
+            let target = wide ? max(1040, window.frame.height + 80) : 478
+            for right in [true, false] {
+                let delta = target - window.frame.width
+                if abs(delta) < 8 { break }
+                let handle = window.coordinate(withNormalizedOffset: CGVector(dx: right ? 1 : 0, dy: 0.5))
+                    .withOffset(CGVector(dx: right ? -2 : 2, dy: 0))
+                let frame = NSScreen.screens.first { $0.frame.contains(handle.screenPoint) }?.visibleFrame
+                let room = frame.map { right ? $0.maxX - handle.screenPoint.x : handle.screenPoint.x - $0.minX }
+                let amount = min(delta, (room ?? .infinity) - 5)
+                if delta > 0 && amount < 8 { continue }
+                let destination = handle.withOffset(CGVector(dx: right ? amount : -amount, dy: 0))
+                handle.click(forDuration: 0.15, thenDragTo: destination)
+            }
+            XCTAssertEqual(window.frame.width > window.frame.height, wide)
+        #else
+            if isPad { rotate(wide ? .landscapeLeft : .portrait) }
+        #endif
     }
 
     private var gameWindow: XCUIElement {
@@ -52,7 +108,13 @@ final class UITests: XCTestCase {
     }
 
     private func snapshot(_ name: String) {
-        let image = XCTAttachment(screenshot: gameWindow.screenshot())
+        #if os(iOS)
+            // The app-only capture can use a portrait crop after an iPad
+            // rotation. Capture the isolated simulator's display instead.
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        #else
+            let image = XCTAttachment(screenshot: gameWindow.screenshot())
+        #endif
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -89,6 +151,8 @@ final class UITests: XCTestCase {
             defer { app.terminate() }
             let window = app.windows.firstMatch
             XCTAssertTrue(window.waitForExistence(timeout: 5))
+            useWideLayout(true)
+            snapshot("Wide home on Mac")
             app.buttons["Play AI"].click()
             XCTAssertTrue(desktopTurn())
             XCTAssertEqual(legal.count, 4)
@@ -99,11 +163,7 @@ final class UITests: XCTestCase {
             app.typeKey(.return, modifierFlags: [])
             XCTAssertTrue(desktopTurn())
             XCTAssertTrue(element("Game status").label.contains("C5"))
-            let before = window.frame
-            let handle = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
-                .withOffset(CGVector(dx: -2, dy: -2))
-            handle.click(forDuration: 0.15, thenDragTo: handle.withOffset(CGVector(dx: -155, dy: -150)))
-            XCTAssertLessThan(window.frame.width, before.width)
+            useWideLayout(false)
             for corner in ["A1", "H1", "A8", "H8"] {
                 XCTAssertTrue(window.frame.contains(element(corner).frame))
             }
@@ -121,9 +181,108 @@ final class UITests: XCTestCase {
             app.typeKey("r", modifierFlags: .command)
             XCTAssertTrue(desktopTurn())
             XCTAssertEqual(legal.count, 3)
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.buttons["Same device"].waitForExistence(timeout: 5))
+            app.buttons["Same device"].click()
+            XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 6))
+            app.buttons["C4"].click()
+            XCTAssertTrue(element("Game status").label.contains("White to play"))
+            app.typeKey(.return, modifierFlags: [])
+            XCTAssertTrue(element("Game status").label.contains("Black to play"))
+            snapshot("Shared board on Mac")
+            useWideLayout(true)
+            XCTAssertLessThan(element("H1").frame.maxX, element("Game status").frame.minX)
+            XCTAssertTrue(element("C3").label.contains("White"))
+            snapshot("Wide shared board on Mac")
             assertOfflineProcess()
         }
     #else
+        func testSameDeviceGame() throws {
+            defer {
+                app.terminate()
+                if isPad { XCUIDevice.shared.orientation = .portrait }
+            }
+            func checkBoard() {
+                for name in ["A1", "A8", "H1", "H8"] {
+                    XCTAssertTrue(gameWindow.frame.contains(element(name).frame), name)
+                }
+            }
+            if isPad {
+                snapshot("Portrait home")
+                rotate(.landscapeLeft)
+                snapshot("Landscape home")
+            }
+            app.buttons["Same device"].tap()
+            let status = element("Game status")
+            XCTAssertTrue(status.waitForExistence(timeout: 5))
+            XCTAssertTrue(status.label.contains("Black to play"))
+            XCTAssertEqual(legal.count, 4)
+            checkBoard()
+            app.buttons["C4"].tap()
+            XCTAssertTrue(status.label.contains("White to play"))
+            XCTAssertEqual(legal.count, 3)
+            XCTAssertTrue(element("C4").label.contains("Black"))
+            snapshot("Same device")
+            if isPad {
+                app.buttons["Face to face"].tap()
+                XCTAssertTrue(app.buttons["Side by side"].waitForExistence(timeout: 5))
+                checkBoard()
+                rotate(.portrait)
+                XCTAssertTrue(status.label.contains("White to play"))
+                XCTAssertTrue(
+                    app.descendants(matching: .any).matching(
+                        NSPredicate(format: "label CONTAINS 'Player 2, White, 1 disc'")
+                    ).firstMatch.exists)
+                checkBoard()
+                snapshot("Across the table")
+                app.buttons["Side by side"].tap()
+                XCTAssertTrue(app.buttons["Face to face"].exists)
+                snapshot("Portrait shared board")
+                rotate(.portraitUpsideDown)
+                checkBoard()
+                XCTAssertTrue(status.label.contains("White to play"))
+                rotate(.portrait)
+            }
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
+            app.buttons["Resume"].tap()
+            let local = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reversi · Same device'")).firstMatch
+            XCTAssertTrue(local.waitForExistence(timeout: 6))
+            XCTAssertTrue(local.label.contains("White to play"))
+            local.tap()
+            XCTAssertTrue(app.buttons["C3"].waitForExistence(timeout: 5))
+            app.buttons["C3"].tap()
+            XCTAssertTrue(status.label.contains("Black to play"))
+            XCTAssertTrue(element("C3").label.contains("White"))
+            if isPad {
+                rotate(.landscapeRight)
+                checkBoard()
+                XCTAssertTrue(element("C3").label.contains("White"))
+                for _ in 0..<60 {
+                    if app.buttons["Rematch"].exists { break }
+                    let next = legal.firstMatch
+                    XCTAssertTrue(next.isHittable)
+                    next.tap()
+                }
+                XCTAssertTrue(app.buttons["Rematch"].waitForExistence(timeout: 5))
+                XCTAssertTrue(status.label.contains("Final score"))
+                XCTAssertFalse(status.label.contains("You "))
+                snapshot("Shared result")
+                app.buttons["Rematch"].tap()
+                XCTAssertTrue(app.buttons["New game"].waitForExistence(timeout: 5))
+                XCTAssertTrue(status.label.contains("Black to play"))
+                XCTAssertTrue(
+                    app.descendants(matching: .any).matching(
+                        NSPredicate(format: "label CONTAINS 'Player 2, Black, 2 discs'")
+                    ).firstMatch.exists)
+            } else {
+                app.buttons["New game"].tap()
+            }
+            XCTAssertEqual(legal.count, 4)
+            XCTAssertFalse(app.buttons["Reconnect"].exists)
+        }
+
         func testControls() {
             defer { app.terminate() }
             app.buttons["How to play"].tap()
@@ -247,11 +406,18 @@ extension UITests {
     }
 
     private func playNearby(fleet: Bool) async throws {
-        defer { app.terminate() }
+        defer {
+            app.terminate()
+            #if os(iOS)
+                if isPad { XCUIDevice.shared.orientation = .portrait }
+            #endif
+        }
         if fleet {
             app.buttons["Fleet Duel"].choose()
             XCTAssertTrue(app.buttons["Fleet Duel rules"].waitForExistence(timeout: 6))
             XCTAssertFalse(app.buttons["Play AI"].exists)
+            XCTAssertFalse(app.buttons["Same device"].exists)
+            useWideLayout(true)
             snapshot("Fleet cover")
             app.buttons["How to play"].choose()
             XCTAssertTrue(app.staticTexts["Follow the ripples"].waitForExistence(timeout: 6))
@@ -320,6 +486,13 @@ extension UITests {
             for id in ["A1", "F1", "A6", "F6", "Shuffle", "Rotate", "Ready"] {
                 XCTAssertTrue(gameWindow.frame.contains(element(id).frame), id)
             }
+            if supportsWideLayout {
+                XCTAssertTrue(element("Targets chart").exists)
+                XCTAssertTrue(element("My fleet chart").exists)
+                XCTAssertTrue(element("Targets A1").label.contains("untried"))
+                XCTAssertFalse(app.buttons["Targets A1"].exists)
+                XCTAssertLessThan(element("Targets F1").frame.maxX, element("A1").frame.minX)
+            }
             snapshot("Private deployment")
             #if os(macOS)
                 app.typeKey("s", modifierFlags: [])
@@ -336,6 +509,16 @@ extension UITests {
             let aim = app.buttons["Select a target"]
             XCTAssertTrue(aim.waitForExistence(timeout: 12))
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'untried'")).count, 36)
+            if supportsWideLayout {
+                XCTAssertFalse(app.buttons["My fleet"].exists)
+                XCTAssertEqual(
+                    app.descendants(matching: .any).matching(
+                        NSPredicate(format: "identifier MATCHES 'My fleet [A-F][1-6]'")
+                    ).count, 36)
+                XCTAssertFalse(app.buttons["My fleet A1"].exists)
+                XCTAssertLessThan(element("F1").frame.maxX, element("My fleet A1").frame.minX)
+                XCTAssertTrue(gameWindow.frame.contains(element("My fleet F6").frame))
+            }
             snapshot("Concealed sea")
             for (i, coordinate) in ["F2", "E1", "A1", "B1", "C1", "D1", "A3", "A4", "A5", "E6", "F6"].enumerated() {
                 XCTAssertTrue(aim.waitForExistence(timeout: 12))
@@ -352,6 +535,20 @@ extension UITests {
                 #endif
                 let fire = app.buttons["Fire at " + coordinate]
                 XCTAssertTrue(fire.waitForExistence(timeout: 5))
+                #if os(iOS)
+                    if isPad && i == 0 {
+                        element("My fleet B2").tap()
+                        XCTAssertTrue(fire.exists)
+                        rotate(.portrait)
+                        XCTAssertTrue(app.buttons["My fleet"].waitForExistence(timeout: 5))
+                        XCTAssertFalse(element("My fleet B2").exists)
+                        XCTAssertTrue(fire.exists)
+                        snapshot("Portrait aim")
+                        rotate(.landscapeRight)
+                        XCTAssertTrue(element("Targets chart").waitForExistence(timeout: 5))
+                        XCTAssertTrue(fire.isHittable)
+                    }
+                #endif
                 if i == 2 { snapshot("Aimed shot") }
                 #if os(macOS)
                     if i == 0 { app.typeKey(.space, modifierFlags: []) } else { fire.click() }
@@ -382,10 +579,17 @@ extension UITests {
                     XCTAssertTrue(aim.waitForExistence(timeout: 12))
                     XCTAssertTrue(element("D1").label.contains("Flagship sunk"))
                     snapshot("Flagship sunk")
+                    useWideLayout(false)
                     app.buttons["My fleet"].choose()
                     XCTAssertTrue(app.buttons["Back to targets"].waitForExistence(timeout: 6))
                     snapshot("Own waters")
-                    app.buttons["Back to targets"].choose()
+                    if supportsWideLayout {
+                        useWideLayout(true)
+                        XCTAssertTrue(element("My fleet chart").waitForExistence(timeout: 5))
+                        XCTAssertTrue(aim.exists)
+                    } else {
+                        app.buttons["Back to targets"].choose()
+                    }
                 }
             }
             XCTAssertTrue(app.buttons["Rematch"].waitForExistence(timeout: 12))
@@ -398,7 +602,8 @@ extension UITests {
             snapshot("Fleet result")
             app.buttons["Rematch"].choose()
             XCTAssertTrue(ready.waitForExistence(timeout: 12))
-            XCTAssertTrue(app.staticTexts["They fire first"].exists)
+            XCTAssertTrue(
+                app.staticTexts["They fire first"].exists || element("Targets chart").label.contains("They fire first"))
             try publish("leave", "yes")
             XCTAssertTrue(app.buttons["Reconnect"].waitForExistence(timeout: 12))
             XCTAssertFalse(app.buttons["Continue vs AI"].exists)

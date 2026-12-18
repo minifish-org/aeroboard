@@ -120,7 +120,7 @@ struct BoardView: View {
                 } label: {
                     ZStack {
                         if hovered == i {
-                            Disc(side: table.us, size: pitch * 0.77).opacity(0.6)
+                            Disc(side: table.turn, size: pitch * 0.77).opacity(0.6)
                         }
                         Target(size: pitch)
                     }

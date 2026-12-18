@@ -27,7 +27,7 @@ final class StoreTests: XCTestCase {
                 XCTAssertEqual(record.summary.sequence, item.sequence)
             }
             print(
-                "Verified \(library.games.count) existing matches, \(library.games.filter { $0.level == nil }.count) signed."
+                "Verified \(library.games.count) existing matches, \(library.games.filter(\.isNearby).count) signed."
             )
         }
     #endif

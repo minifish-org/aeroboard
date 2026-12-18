@@ -1,5 +1,51 @@
 # AeroBoard validation
 
+## iPad and same-device Reversi 0.4.0 (4)
+
+18 December 2026, Singapore time. The Mac, simulator and unsigned device debug builds succeeded. All iOS products declare device families 1 and 2. The processed plist keeps iPhone in portrait and lists all four iPad orientations. The 0.3.0 baseline had only family 1 and opened in an iPhone compatibility window on the 11-inch iPad Air simulator.
+
+`PROFILE=release scripts/apple.sh device` also produced an unsigned universal build with a minimum OS of 17.0, the iPad icon entry and both cover illustrations. Its files totaled 5,041,789 bytes before signing or store processing.
+
+### Rules and saves
+
+Strict formatting and compilation with warnings treated as errors passed. The default SwiftPM suite ran 35 of 43 tests. With network tests and the read-only library check enabled, 40 ran with no failures. Three peer UI tests use separate runners. The library check replayed all four original Mac games, including two signed games.
+
+The shared-board test rejected illegal and stale input, suspended and reopened on White’s turn, and finished the game with forced passes. Each move was checked against the rules. Replaying the save reconstructed the exact position. A rematch created a new ID with Player 2 as Black and kept the completed game intact. A separate test left a computer game during search and played both colors on the new board.
+
+### Simulator and desktop procedure
+
+The host was an M4 MacBook Air on macOS 27.2.1 with Xcode 27.2 and Swift 6.4.2. The 11-inch iPad Air (M4) simulator ran iOS 27.2. All UI tests used the separate `.testing` bundle with disposable libraries. No physical device was updated for this milestone.
+
+We used the build, install and test steps in [the verification scripts](../README.md#verification) separately so the simulator could reuse compiled products. We ran individual UI cases with `xcodebuild test-without-building` and ran peer tests with `swift test --skip-build` after `swift build -j 2 --build-tests`. The simulator and a second local Swift client share the host network. Timings include UI automation and do not measure network latency.
+
+On the first iPad run we stopped the simulator during installation under high host load. A later Fleet Duel attempt stalled in XCTest before the app launched. On Mac a previous test had left the window at its minimum width, so a relative shrink had no effect. The resize test now establishes a wide starting layout.
+
+Changing the simulator destination from iPad to iPhone exposed a build cache problem. Xcode replaced `Assets.car` and the previous signature failed strict verification. `scripts/apple.sh sim` now builds for the generic simulator destination. `SIM_ID` still selects the test and launch device. Building for the phone, tablet and phone again retained the same catalog SHA-256 hash and passed `codesign --verify --strict` each time.
+
+### Shared Reversi
+
+All three offline iPad UI tests passed in 399.1 seconds. They exercised rules, Easy and Hard restarts, a Medium game with a cold resume (Black 7, White 57), and a full same-device game. The test logs recorded all four interface orientations.
+
+The tester opened Home in portrait, rotated to landscape, played C4 in Same device, switched to opposite-facing scores and returned to portrait. Both edges showed the player numbers and scores. Turning the iPad upside down preserved White’s turn and kept all four corners inside the window. After termination the saved game showed White to play. Playing C3 and rotating to the other landscape orientation preserved both moves. After 60 placements White won 45–19. Rematch started at 2–2 with Player 2 as Black.
+
+On the iPhone SE (3rd generation) simulator with iOS 27.2, `scripts/test-ios.sh` passed all three offline tests in 159.3 seconds. The compact layout kept all four corners in view. Medium finished 7–57. The local game accepted C4, resumed on White’s turn after termination, accepted C3 and allowed a restart.
+
+On Mac, `scripts/test-mac.sh offline` ran the game under a sandbox denying network access. The test played a full Medium game (Black 10, White 54), reopened it during play, and used both click and Return for a two-player opening. C4 and C3 left three discs on each side with Black to play. Dragging the window edges from wide to narrow and back kept the board visible and moved the status panel to the right in the wide layout. The test took 100.6 seconds.
+
+### Nearby Reversi
+
+The iPad simulator played the Mac engine over Bonjour and TLS. At move two the UI test backgrounded the app once and terminated it twice. Reopening the board recovered the same signed position and legal squares on all three attempts. From activation or the Resume action to the peer observing agreement took 2.38, 2.92 and 2.56 seconds respectively. Launching and selecting the save before the two cold resumes took another 25.37 and 12.41 seconds under host load. Both sides finished on action 62 with Black 19 and White 45. The peer test passed in 226.7 seconds including rematch and the separate local continuation.
+
+### Fleet Duel
+
+On the iPad simulator, game `C111` finished 9–3 after 21 shots with digest `4EFA57`. The peer test took 125.3 seconds and verified both saved histories. During setup the left chart showed only untried water. Dragging the Scout on the right changed its position. With the fleets locked, both charts stayed visible and only Targets accepted shots. Tapping B2 on My fleet left the F2 aim intact. Rotation to portrait switched to a single chart and back to landscape restored both charts without losing F2.
+
+The test terminated the app after shot four, resumed from disk, checked the saved ripple at E1 and sank the Flagship. After shot twelve, portrait showed My fleet on request. Rotating back restored both charts and the Fire control. Rematch reversed the first player. The test also checked a disconnected rematch and reopening the completed game. An earlier test read stale window bounds immediately after the orientation event. The test now waits for the new bounds before checking the charts. No networking timers changed.
+
+The Mac UI and a second Swift client verified matching histories after 21 shots in 107.9 seconds. The wide layout showed 36 target squares and 36 private squares. Only the right chart accepted deployment and only the left accepted shots. The test used a drag, keyboard aiming and Space to fire. It terminated and resumed after four shots, shrank the window to inspect My fleet, then widened it to continue with both charts visible. The UI reported Victory, 9–2. Rematch reversed the first player and leaving the second game produced a paused save.
+
+On the iPhone SE simulator, game `38BB` used the two chart buttons. Deployment, a cold resume, switching to My fleet, returning to Targets and firing all worked. The two clients verified their signed histories after 21 shots. The result was 9–3 with digest `9C49A3`. The peer test took 99.0 seconds. Both temporary simulators were shut down and removed after testing.
+
 ## Fleet Duel 0.3.0 (3)
 
 18 December 2026, Singapore time. Same M4 MacBook Air, Xcode 27.2, Swift 6.4.2 and iOS 27.2 simulator as the Swift build below. Test clients use temporary identities and their own libraries. The simulator and Mac share host networking.
@@ -111,7 +157,15 @@ The following measurements are from 17–18 December on the same M4 Mac and an i
 
 ## Physical checks still required
 
-Use the [installation procedure](../README.md#install-on-a-physical-iphone) to put the current build on both devices. Keep the same signing team for upgrades and use dedicated test devices for clean installs. Never remove an installation containing someone’s games.
+Use the [installation procedure](../README.md#install-on-a-physical-iphone-or-ipad) to put the current build on both devices. Keep the same signing team for upgrades and use dedicated test devices for clean installs. Never remove an installation containing someone’s games.
+
+### iPad
+
+- Use a development profile covering the iPad. Check a full-size window in portrait, upside-down portrait and both landscape orientations, then resize a window across the point where two charts become one. Verify the home cover, help, saved games and Nearby controls stay reachable. Check VoiceOver and Reduce Motion.
+- With radios off, start **Reversi → Same device**, play C4, rotate while White is to move, then terminate and resume. Try **Face to face** from opposite seats. Check that a pass hands the turn back, both edges show the same result, and **Rematch** makes Player 2 Black.
+- Pair iPad with iPhone or Mac for **Fleet Duel**. During landscape deployment, drag a ship on the right. Lock both fleets and select a target on the left. Rotate without firing, then return to landscape. Check that the selected square survives and that tapping the right chart cannot fire. Check the app switcher and VoiceOver for unintended disclosure. Interrupt the link, reconnect, complete the match and compare the displayed results.
+
+### Offline and Nearby
 
 1. **Cold offline play.** Before the first launch disable cellular, Wi-Fi and Bluetooth. Verify the title art, Play AI without a Local Network prompt, easy and hard restarts and a full Medium match. Terminate during a turn, resume, verify score, legal targets, pass and final status. Check touch, safe areas, VoiceOver and Reduce Motion. Repeat controls on Mac with pointer, arrows, Return and Escape.
 2. **Two physical iPhones.** Enable airplane mode where permitted, then manually enable Wi-Fi in Settings. Keep both phones unassociated, with no hotspot, wired networking or internet. Record Bluetooth on each. Grant Local Network when prompted. Check fresh discovery, matching names, decline, re-invite and in-person comparison of all 12 characters. Never confirm a mismatch. Play a full game and verify both colors, final scores, move number and digest.

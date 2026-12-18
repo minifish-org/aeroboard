@@ -16,9 +16,8 @@ struct FleetView: View {
     private var linked: Bool { lobby.state == .connected }
     private var canPlace: Bool { placing && table.playable }
     private var myMap: Bool { placing || showMine }
-    private var visibleLayout: FleetLayout? { myMap ? table.layout : table.opponent }
-    private var visibleShots: [FleetShot] {
-        sea.shots.filter { $0.shooter == (myMap ? table.us.other : table.us) }
+    private func shots(mine: Bool) -> [FleetShot] {
+        sea.shots.filter { $0.shooter == (mine ? table.us.other : table.us) }
     }
     private var aim: Int? {
         guard let target, table.canAim, !myMap, sea.canFire(target) else { return nil }
@@ -52,7 +51,7 @@ struct FleetView: View {
         if placing { return placementHint.isEmpty ? "Drag a ship or select it and tap open water." : placementHint }
         if waiting { return "Waiting for the other player to get ready." }
         if sea.winner != nil { return "Verifying both starting positions." }
-        if let target, let previous = visibleShots.first(where: { $0.square == target }) {
+        if let target, let previous = shots(mine: false).first(where: { $0.square == target }) {
             let hint = previous.reading == .ripple ? " · A ship is one square away" : ""
             return "\(FleetLayout.coordinate(target)) · \(previous.description)\(hint)"
         }
@@ -66,52 +65,21 @@ struct FleetView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let compact = geo.size.height < 675
-            let gap: CGFloat = compact ? 8 : 14
-            let titleHeight: CGFloat = !note.isEmpty ? 78 : compact ? 53 : 59
-            let barHeight: CGFloat = compact ? 53 : 60
-            let occupied = 44 + titleHeight + barHeight + 48 + 24 + gap * 5 + 12
-            let width = min(geo.size.width - 24, max(206, geo.size.height - occupied), 500)
-            let controls = min(geo.size.width - 28, max(width, 346))
-            VStack(spacing: gap) {
-                Header(title: "Fleet Duel · \(table.id)", help: true)
-                    .frame(width: controls, height: 44)
-                VStack(spacing: 3) {
-                    Text(heading).font(.display(compact ? 23 : 27))
-                    Text(detail).font(.system(size: compact ? 14 : 15, weight: .medium))
-                        .foregroundStyle(placementHint.isEmpty && note.isEmpty ? Color.mutedInk : Color(hex: 0x9C421A))
-                        .lineLimit(note.isEmpty ? 1 : 3).minimumScaleFactor(0.75)
-                        .multilineTextAlignment(.center)
+            let size = geo.size
+            let paired = size.width >= 680 && size.width > size.height && size.height >= 490
+            Group {
+                if paired {
+                    landscape(size)
+                } else {
+                    singleChart(size)
                 }
-                .frame(width: controls, height: titleHeight)
-                .accessibilityElement(children: .ignore)
-                .accessibilityIdentifier("Fleet status")
-                .accessibilityLabel("\(heading). \(detail)")
-                Group {
-                    if placing { selector } else { charts }
-                }
-                .frame(width: controls, height: barHeight)
-                FleetGrid(
-                    width: width, layout: visibleLayout, selectedShip: placing ? selected : nil,
-                    shots: visibleShots, target: myMap ? nil : target ?? (sea.turn != table.us ? sea.target : nil),
-                    interactive: canPlace || (!myMap && table.canAim), tap: tap,
-                    dropShip: { index, placement in
-                        selected = index
-                        move(placement)
-                    }
-                )
-                .overlay {
-                    if waiting && !showMine {
-                        Label("Fleet hidden", systemImage: "lock.fill")
-                            .font(.label(18)).foregroundStyle(Color.paper)
-                            .padding(.horizontal, 18).padding(.vertical, 12)
-                            .background(Color.ink.opacity(0.87), in: .capsule)
-                    }
-                }
-                controlsRow.frame(width: controls, height: 48)
-                receipt.frame(width: controls, height: 24)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: paired) {
+                // Keep a selected target across rotations. The second chart
+                // is permanently visible in landscape, never a second input.
+                if paired { showMine = false }
+            }
         }
         .onChange(of: table.position) { target = nil }
         .onChange(of: lobby.state) {
@@ -130,6 +98,134 @@ struct FleetView: View {
                 return .selection
             }
         #endif
+    }
+
+    private var header: some View {
+        Header(title: "Fleet Duel · \(table.id)", help: true).frame(height: 44)
+    }
+
+    private func status(compact: Bool) -> some View {
+        VStack(spacing: 3) {
+            Text(heading).font(.display(compact ? 23 : 27))
+            Text(detail).font(.system(size: compact ? 14 : 15, weight: .medium))
+                .foregroundStyle(placementHint.isEmpty && note.isEmpty ? Color.mutedInk : Color(hex: 0x9C421A))
+                .lineLimit(note.isEmpty ? 1 : 3).minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("Fleet status")
+        .accessibilityLabel("\(heading). \(detail)")
+    }
+
+    private func singleChart(_ size: CGSize) -> some View {
+        let compact = size.height < 675
+        let gap: CGFloat = compact ? 8 : 14
+        let titleHeight: CGFloat = !note.isEmpty ? 78 : compact ? 53 : 59
+        let barHeight: CGFloat = compact ? 53 : 60
+        let occupied = 44 + titleHeight + barHeight + 48 + 24 + gap * 5 + 12
+        let width = min(size.width - (size.width >= 600 ? 48 : 24), max(185, size.height - occupied), 860)
+        let controls = min(size.width - 28, max(width, 346))
+        return VStack(spacing: gap) {
+            header
+            status(compact: compact).frame(height: titleHeight)
+            Group {
+                if placing { selector } else { charts }
+            }
+            .frame(height: barHeight)
+            grid(width: width, mine: myMap, paired: false)
+                .overlay {
+                    if waiting && !showMine {
+                        Label("Fleet hidden", systemImage: "lock.fill")
+                            .font(.label(18)).foregroundStyle(Color.paper)
+                            .padding(.horizontal, 18).padding(.vertical, 12)
+                            .background(Color.ink.opacity(0.87), in: .capsule)
+                    }
+                }
+            controlsRow.frame(height: 48)
+            receipt.frame(height: 24)
+        }
+        .frame(width: controls)
+    }
+
+    private func landscape(_ size: CGSize) -> some View {
+        let compact = size.height < 710
+        let gap: CGFloat = compact ? 8 : 12
+        let gutter: CGFloat = size.width >= 1000 ? 32 : 20
+        let titleHeight: CGFloat = !note.isEmpty ? 78 : compact ? 51 : 57
+        let reserved = 44 + titleHeight + 36 + 56 + gap * 4 + 20
+        let width = min((size.width - gutter - 40) / 2, size.height - reserved, 650)
+        let column = min((size.width - gutter - 32) / 2, max(width, 316))
+        return VStack(spacing: gap) {
+            header
+            status(compact: compact).frame(height: titleHeight)
+            HStack(spacing: gutter) {
+                chartTitle(mine: false).frame(width: column)
+                chartTitle(mine: true).frame(width: column)
+            }.frame(height: 36)
+            HStack(spacing: gutter) {
+                grid(width: width, mine: false, paired: true).frame(width: column)
+                grid(width: width, mine: true, paired: true).frame(width: column)
+            }
+            HStack(spacing: gutter) {
+                if placing {
+                    selector.frame(width: column)
+                    controlsRow.frame(width: column)
+                } else {
+                    if waiting && linked {
+                        FleetLegend().frame(width: column)
+                    } else {
+                        controlsRow.frame(width: column)
+                    }
+                    receipt.frame(width: column)
+                }
+            }
+            .frame(height: 56)
+        }
+        .frame(width: column * 2 + gutter)
+    }
+
+    private func chartTitle(mine: Bool) -> some View {
+        let title = mine ? "My fleet" : "Targets"
+        let caption =
+            placing && !mine
+            ? (table.us == .black ? "You fire first" : "They fire first") : count(mine: mine)
+        return HStack(spacing: 8) {
+            Label(title, systemImage: mine ? "ferry.fill" : "scope")
+                .font(.label(20))
+            Spacer(minLength: 4)
+            Text(caption).font(.label(16)).monospacedDigit().foregroundStyle(Color.mutedInk)
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .foregroundStyle(Color.pine)
+        .padding(.horizontal, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(caption)")
+        .accessibilityIdentifier(title + " chart")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func grid(width: CGFloat, mine: Bool, paired: Bool) -> some View {
+        let title = mine ? "My fleet" : "Targets"
+        let primary = mine == placing
+        let editable = mine ? canPlace : table.canAim
+        return FleetGrid(
+            width: width, chartName: paired ? title + ", " : "",
+            identifierPrefix: paired && !primary ? title + " " : "",
+            layout: mine ? table.layout : table.opponent,
+            selectedShip: mine && placing ? selected : nil,
+            shots: shots(mine: mine),
+            target: mine ? nil : target ?? (sea.turn != table.us ? sea.target : nil),
+            interactive: editable, tap: tap,
+            dropShip: { index, placement in
+                selected = index
+                move(placement)
+            }
+        )
+    }
+
+    private func count(mine: Bool) -> String {
+        let hits = sea.hits(mine ? table.us.other : table.us)
+        return mine ? "\(9-hits) of 9 intact" : "\(hits) of 9 hits"
     }
 
     private var selector: some View {
@@ -170,9 +266,7 @@ struct FleetView: View {
 
     private func chartButton(_ title: String, mine: Bool, icon: String) -> some View {
         let active = showMine == mine
-        let shooter = mine ? table.us.other : table.us
-        let hits = sea.hits(shooter)
-        let caption = mine ? "\(9-hits) of 9 intact" : "\(hits) of 9 hits"
+        let caption = count(mine: mine)
         return Button {
             showMine = mine
             target = nil

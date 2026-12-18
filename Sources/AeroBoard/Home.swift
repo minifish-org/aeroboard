@@ -6,62 +6,97 @@ struct Home: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let available = geometry.size
-            let compact = available.height < 690
-            let inset: CGFloat = compact ? 16 : 20
-            let width = min(available.width - 2 * inset, 468)
-            let saved = !game.screen.games.isEmpty
-            let artHeight = min(width * 2 / 3, max(142, available.height - (saved ? 460 : 382)))
+            let size = geometry.size
+            let wide = size.width >= 740 && size.width > size.height
+            let compact = size.height < 710
             ScrollView {
-                VStack(spacing: compact ? 13 : 19) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "airplane")
-                            .rotationEffect(.degrees(-24))
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundStyle(Color.pine)
-                            .accessibilityHidden(true)
-                        Text("AeroBoard")
-                            .font(.display(27))
-                        Spacer()
-                        HelpButton().padding(.trailing, -7)
-                    }
-                    gamePicker
-                    Cover(kind: game.selected).id(game.selected).frame(width: width, height: artHeight)
-                    if !game.screen.note.isEmpty {
-                        Notice(text: game.screen.note)
-                    }
-                    homeButton(
-                        "Nearby", "person.2.fill",
-                        subtitle: game.selected == .fleet ? "Two players · Two devices" : "Play together, even offline",
-                        primary: true
-                    ) {
-                        game.send(game.selected == .fleet ? .fleetDuel : .nearby)
-                    }
-                    if saved {
-                        homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
-                    }
-                    if game.selected == .fleet {
-                        fleetIntro
-                    } else {
-                        VStack(spacing: 0) {
-                            homeButton("Play AI", "cpu") {
-                                game.send(.new(game.level))
-                            }
-                            .keyboardShortcut("n", modifiers: .command)
-                            difficulty.padding([.bottom, .horizontal], 12)
+                if wide {
+                    let width = min(1180, size.width - 64)
+                    let column = min(430, max(308, width * 0.37))
+                    let gap = width * 0.033
+                    let art = width - column - gap
+                    VStack(spacing: 30) {
+                        HStack(spacing: 18) {
+                            brand(large: true)
+                            Spacer(minLength: 4)
+                            gamePicker.frame(width: min(column, width * 0.45))
+                            HelpButton()
                         }
-                        .background(Color.card, in: .rect(cornerRadius: 21))
-                        .overlay { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) }
+                        HStack(spacing: gap) {
+                            cover(width: art, height: max(330, art * 2 / 3))
+                            options(compact: false).frame(width: column)
+                        }
                     }
-                    if game.screen.damaged > 0 {
-                        Notice(text: "Couldn’t read \(game.screen.damaged) saved game(s). The files are unchanged.")
+                    .frame(width: width)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, minHeight: size.height)
+                } else {
+                    let width = min(size.width - (compact ? 32 : 40), size.width >= 640 ? 660 : 468)
+                    let saved = !game.screen.games.isEmpty
+                    let reserve: CGFloat = (compact ? 424 : 512) + (saved ? 74 : 0)
+                    let height = min(width * 2 / 3, max(width * 0.39, size.height - reserve))
+                    VStack(spacing: compact ? 10 : 18) {
+                        HStack {
+                            brand(large: width >= 500)
+                            Spacer()
+                            HelpButton().padding(.trailing, -7)
+                        }
+                        gamePicker
+                        cover(width: width, height: height)
+                        options(compact: compact)
                     }
+                    .frame(width: width)
+                    .padding(.vertical, compact ? 8 : 18)
+                    .frame(maxWidth: .infinity, minHeight: size.height)
                 }
-                .frame(width: width)
-                .padding(.vertical, compact ? 9 : 20)
-                .frame(maxWidth: .infinity, minHeight: available.height)
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func brand(large: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "airplane")
+                .rotationEffect(.degrees(-24))
+                .font(.system(size: large ? 31 : 26, weight: .bold))
+                .foregroundStyle(Color.pine)
+                .accessibilityHidden(true)
+            Text("AeroBoard").font(.display(large ? 34 : 27))
+        }
+    }
+
+    private func cover(width: CGFloat, height: CGFloat) -> some View {
+        Cover(kind: game.selected).id(game.selected).frame(width: width, height: height)
+    }
+
+    private func options(compact: Bool) -> some View {
+        VStack(spacing: compact ? 10 : 15) {
+            if !game.screen.note.isEmpty { Notice(text: game.screen.note) }
+            homeButton("Nearby", "person.2.fill", subtitle: "Two players · Two devices", primary: true) {
+                game.send(game.selected == .fleet ? .fleetDuel : .nearby)
+            }
+            if game.selected == .reversi {
+                homeButton("Same device", "rectangle.split.2x1.fill", subtitle: "Two players · One board") {
+                    game.send(.sameDevice)
+                }
+            }
+            if !game.screen.games.isEmpty {
+                homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
+            }
+            if game.selected == .fleet {
+                fleetIntro
+            } else {
+                VStack(spacing: 0) {
+                    homeButton("Play AI", "cpu") { game.send(.new(game.level)) }
+                        .keyboardShortcut("n", modifiers: .command)
+                    difficulty.padding([.bottom, .horizontal], 12)
+                }
+                .background(Color.card, in: .rect(cornerRadius: 21))
+                .overlay { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) }
+            }
+            if game.screen.damaged > 0 {
+                Notice(text: "Couldn’t read \(game.screen.damaged) saved game(s). The files are unchanged.")
+            }
         }
     }
 
@@ -113,7 +148,7 @@ struct Home: View {
         _ title: String, _ icon: String, subtitle: String? = nil,
         primary: Bool = false, action: @escaping () -> Void
     ) -> some View {
-        let resume = title == "Resume"
+        let bordered = !primary && title != "Play AI"
         return Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
@@ -125,7 +160,8 @@ struct Home: View {
                     if let subtitle {
                         Text(subtitle)
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Color.card.opacity(0.91))
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                            .foregroundStyle(primary ? Color.card.opacity(0.91) : Color.mutedInk)
                     }
                 }
                 Spacer()
@@ -137,7 +173,7 @@ struct Home: View {
             .frame(height: primary ? 81 : 66)
             .foregroundStyle(primary ? Color.card : Color.ink)
             .background(primary ? Color.pine : Color.card, in: .rect(cornerRadius: 21))
-            .overlay { if resume { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) } }
+            .overlay { if bordered { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) } }
         }
         .buttonStyle(Press())
         .accessibilityLabel(title)
@@ -295,6 +331,10 @@ struct RulesPage: View {
                             "Drag the Flagship (4 squares), Cutter (3) or Scout (2). You can also select a ship and tap open water to move it. Rotate turns the ship. Ships can touch but cannot overlap. Tap Ready to lock your fleet."
                         )
                         rule(
+                            "Two charts",
+                            "In a wide landscape window, aim on Targets and track incoming shots on My fleet. In a smaller window, switch charts with the two buttons."
+                        )
+                        rule(
                             "Take a shot",
                             "The inviter goes first. Choose a square on Targets, then tap Fire. Players alternate after every shot, even a hit. Tap a marker on your turn to review an earlier shot."
                         )
@@ -316,6 +356,10 @@ struct RulesPage: View {
                         Text("Reversi").font(.display(32))
                         Text("Finish with more discs of your color. Black goes first.")
                         example
+                        rule(
+                            "Same device",
+                            "Take turns on one board. Player 1 starts as Black. The highlighted score shows whose turn it is. A rematch swaps colors. On iPad, choose Face to face to read the score from both ends."
+                        )
                         rule(
                             "Place a disc",
                             "Choose a gold ring. Your new disc must trap at least one opposing disc in a straight line between two of yours."

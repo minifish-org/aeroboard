@@ -28,10 +28,11 @@ case "$platform" in
         ;;
     sim)
         sdk=iphonesimulator
+        # Share one asset catalog and signature across iPhone and iPad. With a
+        # device-specific destination, Xcode can re-thin Assets.car on a device
+        # switch without signing the cached bundle again. SIM_ID selects where
+        # to install and launch the universal simulator product below.
         destination="generic/platform=iOS Simulator"
-        if [[ -n "${SIM_ID:-}" && "$SIM_ID" != booted ]]; then
-            destination="platform=iOS Simulator,id=$SIM_ID"
-        fi
         ;;
     device)
         sdk=iphoneos

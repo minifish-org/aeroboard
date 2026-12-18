@@ -22,5 +22,6 @@ if [[ -n "$peer_test" ]]; then
     AEROBOARD_SIMULATOR_TEST=1 swift test --skip-build --filter "PeerUITests/$peer_test"
 else
     xcodebuild test-without-building "${options[@]}" \
-        -only-testing:UITests/UITests/testOfflineGame -only-testing:UITests/UITests/testControls "$@"
+        -only-testing:UITests/UITests/testOfflineGame -only-testing:UITests/UITests/testControls \
+        -only-testing:UITests/UITests/testSameDeviceGame "$@"
 fi

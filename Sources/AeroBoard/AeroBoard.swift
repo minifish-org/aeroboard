@@ -9,7 +9,7 @@ struct AeroBoardApp: App {
                     .frame(minWidth: 360, minHeight: 545)
             }
             .windowResizability(.contentMinSize)
-            .defaultSize(width: 528, height: 744)
+            .defaultSize(width: 1080, height: 752)
             .windowStyle(.hiddenTitleBar)
         #else
             WindowGroup { Root() }
@@ -27,7 +27,7 @@ private struct Root: View {
             VStack(spacing: 0) {
                 content
             }
-            .frame(maxWidth: 760, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environment(game)
         .preferredColorScheme(.light)
@@ -50,6 +50,8 @@ private struct Root: View {
                     .id(table.position.id)
                     #if os(iOS)
                         .privacySensitive()
+                        .accessibilityHidden(phase != .active)
+                        .allowsHitTesting(phase == .active)
                         .overlay {
                             if phase != .active {
                                 Color.paper.ignoresSafeArea().overlay {
