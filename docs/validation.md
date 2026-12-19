@@ -36,6 +36,18 @@ On 20 December 2026, Singapore time, we verified that all 55 archived app inputs
 
 We opened both submissions in App Review and checked the build numbers and item counts. Both version pages still had **Automatically release this version** selected. The US download price was $0.00 and the mobile purchase was $2.99. The app and purchase each had 141 selected storefronts. These checks establish submission and release settings. Public availability needs a separate storefront check after approval.
 
+### Mac incoming connections
+
+On 20 December at 02:20 Singapore time, we tested the [incoming invitation path](release.md#mac-incoming-connections) using two local processes linked against the tested build 12 Swift core. The receiver was a temporary app bundle signed locally with `apple/AeroBoard-macOS.entitlements`. We verified the sandbox, client and server permissions on both that bundle and the installed TestFlight app. The TestFlight window was unavailable for this run.
+
+With the receiver waiting in Reversi → Nearby, `lsof -nP -a -p "$pid" -iTCP` showed a listener. The second process discovered the receiver 0.677 seconds after starting its own search and derived the matching verification code at 0.833 seconds. The receiver reported an incoming invitation and we observed an established TCP connection. We declined, checked both temporary libraries were empty and verified that the receiver had no TCP sockets back at Home. These timings describe a single same-Mac run.
+
+A control copy with the same executable UUID, sandbox and outbound access, omitting only `com.apple.security.network.server`, went straight to Nearby paused with no listener. On four subsequent runs with incoming access, the temporary receiver listened but the inviter did not discover it within 25 seconds. The last run used Apple Development signing and a separate test container. The system log showed a Bonjour registration request without a matching registration success for the receiver. We could not verify the temporary app's Local Network permission in the desktop UI. The cause is unresolved. The production app, its permissions and its saves were unchanged.
+
+The existing test suite passed seven additional network checks covering incoming and declined invitations, all nine combinations of game selections, discovery refreshes, simultaneous invitations, cold resume, completed play, guest access and avoiding repeat invitations to seated players. Run `AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests` to exercise these paths.
+
+At 02:29, `PeerUITests/testSimulatorAgainstMac` passed in 104.6 seconds using the existing iPhone simulator test app and a separate Mac test process with the production Swift engine. The phone declined an invitation, then invited the Mac. The Mac verified an incoming invitation from the expected peer, and both codes matched. Reconnection after **Resume** took 1.38, 1.72 and 1.28 seconds, including UI automation. Both sides finished at Black 19, White 45 after 62 actions and started a rematch. Reproduce with `scripts/test-ios.sh nearby`. This tests the incoming direction independently of the temporary sandbox app.
+
 ### Physical verification for build 12
 
 Update all participants. Repeat the cross-game invitation and add a third player. Check that each seated player disappears from the candidate list, then play through an interruption and compare final results. Repeat on two iPhones and on iPhone with Mac in the [router-free setup](#remaining-checks) below. Record network permissions, Wi-Fi, Bluetooth and timings. Test physical iPad rotation, three- and four-device games and a TestFlight sandbox purchase and restore on a second device. Same-Mac tests do not demonstrate airplane-mode operation.

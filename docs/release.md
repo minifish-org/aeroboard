@@ -71,6 +71,16 @@ On iPhone or iPad, select Fleet Duel or AeroRoute → Unlock both games. The sin
 
 For the guest path, use a second mobile device without the purchase. Install the shared lobby build on both devices, enable Wi-Fi and allow Local Network access. On a Mac or unlocked mobile device open AeroRoute → Nearby. On the free device open Reversi → Nearby. The inviter selects the temporary name from the guest’s screen. Check that both devices display AeroRoute, compare all 12 code characters in person and confirm on both screens. Fleet Duel needs one guest. In AeroRoute invite one to three guests, then select Start with the displayed player count. Guests can finish the game, resume and vote on a rematch. There is no receipt exchange or account linking.
 
+### Mac incoming connections
+
+Keep the reason for [Incoming Connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.server) in both **App Review Information → Notes** and **App Sandbox Information → com.apple.security.network.server**. [Radio](../Sources/AeroBoardCore/Radio.swift) uses `NWListener` to advertise `_aeroboard._tcp` over Bonjour and accept incoming TLS connections from other players during Nearby discovery and reconnection. The inviting device initiates the connection. The receiving Mac responds over the same TCP connection and the players exchange moves. Discovery stops after pairing for a duel or on leaving Nearby. Home, Play AI and Same device do not start a listener.
+
+To test the Mac as the receiver, no purchase is needed.
+
+1. Enable Wi-Fi, allow Local Network access and select **Reversi → Nearby** on both devices.
+2. Leave the Mac waiting. On the other device choose **Invite** next to the Mac's temporary name.
+3. Check that the Mac shows **Invitation from**, Reversi and the same 12 characters as the other device. If they match, choose **Accept & verify** on Mac and **Codes match** on the inviter. Play one move and check both boards. For a test without a new save, decline before confirming.
+
 ## Archive and submit
 
 1. Verify rights, icon, age rating, country availability, support contact, privacy responses, accessibility answers and export compliance. The app uses Apple TLS and CryptoKit for identity, signatures and commitments. Complete Apple’s encryption questionnaire before setting any exemption flag. The support page accepts public reports. Confirm the [contact information required in each storefront](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) before submission.
