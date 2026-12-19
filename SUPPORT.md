@@ -25,4 +25,10 @@ If a purchase is waiting for approval, let the organizer approve it. If a price 
 
 Choose **Resume** on each original device. Select the same four-character game and keep it open. If prompted, tap **Reconnect**. In AeroRoute every original player must return. Keep the app installed while troubleshooting. Purchases and matches are separate, and restoring a purchase cannot recover deleted saves.
 
-If no names appear, check that each device is in the same game’s Nearby screen, Wi-Fi is on and Local Network permission is allowed. Choose **Search again**. New names are normal. Never confirm a code that differs from your friend’s screen.
+If no names appear, check that both screens show the same game, Wi-Fi is on and Local Network permission is allowed. The list updates automatically. If you see **Waiting for an invitation**, keep the screen open and have your friend invite your name. **Search again with a new name** changes the name your friend needs to select. Never confirm a code that differs from your friend’s screen.
+
+### Missing older games on Mac
+
+From Home choose **File → Import Saved Games…** (⇧⌘I), even if **Resume** is missing. Select your previous **Matches** folder and click **Import**. If needed, press ⇧⌘G in the picker and paste `~/Library/Application Support/org.minifish.aeroboard/Matches/`. You can also select your own private backup of that folder.
+
+The app checks each game before copying it. Originals stay in place. If another version of the same game is already on this Mac, the current copy wins. Keep both copies private. You can retry an import without creating duplicates.

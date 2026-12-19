@@ -92,6 +92,15 @@ final class TransportTests: XCTestCase {
         XCTAssertNil(duplicate.first?.token)
         XCTAssertEqual(Peer.choices([clone]).first?.token, clone.name)
         XCTAssertTrue(Peer.choices([]).isEmpty)
+
+        let history = Radio.LocalServices()
+        _ = history.register(alice)
+        let fresh = Peer(certificate: .randomID(), pin: SigningKey().pin, scope: .reversi)
+        let excluded = history.register(fresh)
+        XCTAssertTrue(excluded.contains(alice.name))
+        XCTAssertTrue(excluded.contains(fresh.name))
+        XCTAssertFalse(excluded.contains(clone.name), "Never exclude a peer by the short display label")
+        XCTAssertFalse(Radio.LocalServices().register(clone).contains(alice.name))
     }
 
     func testIdleRetryAndPathHandover() {

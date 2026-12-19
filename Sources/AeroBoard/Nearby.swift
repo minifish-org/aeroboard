@@ -7,7 +7,7 @@ struct NearbyPage: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Header(title: game.screen.kind == .reversi ? "Nearby" : game.screen.kind.rawValue)
+            Header(title: game.screen.kind.rawValue)
             ScrollView {
                 VStack(spacing: 18) {
                     if !note.isEmpty { Notice(text: note) }
@@ -97,12 +97,12 @@ struct NearbyPage: View {
             Text("Waiting for an invitation").font(.display(22))
                 .accessibilityIdentifier("Waiting for invitation")
             Text(
-                "Ask a friend who unlocked \(game.screen.kind.rawValue) to open Nearby and invite \(name). You can join for free."
+                "Keep this screen open. Ask your friend to choose \(game.screen.kind.rawValue) → Nearby and invite \(name). You can join for free."
             )
             .font(.system(size: 16)).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
         }
-        ActionButton(title: "Search again", symbol: "arrow.clockwise", primary: false) {
+        ActionButton(title: "Search again with a new name", symbol: "arrow.clockwise", primary: false) {
             game.send(.reconnect)
         }
     }
@@ -132,11 +132,12 @@ struct NearbyPage: View {
                     .accessibilityLabel("Invite \(player.label)")
                     .accessibilityIdentifier("Invite \(player.label)")
                 } else {
-                    Notice(text: "Two players share \(player.label). Ask one to tap Search again for a new name.")
+                    Notice(text: "Two players share \(player.label). Ask one to search again for a new name.")
                 }
             }
         } else {
-            Text("Looking for players…").font(.label(16)).foregroundStyle(Color.mutedInk)
+            Text("Looking for \(game.screen.kind.rawValue) players…")
+                .font(.label(16)).foregroundStyle(Color.mutedInk)
         }
     }
 

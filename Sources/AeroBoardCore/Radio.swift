@@ -4,6 +4,19 @@ import Network
 /// All Network.framework handlers, state and timer callbacks run on the game's serial queue.
 /// A new Nearby activity gets a new Radio. Every handler is weak and checks the live link ID.
 final class Radio: @unchecked Sendable {
+    /// Bonjour can return retired advertisements while their withdrawals are
+    /// propagating. One engine owns this history on its game queue. Other
+    /// clients on the same Mac must still be able to discover us.
+    final class LocalServices {
+        private var recent: [String] = []
+
+        func register(_ peer: Peer) -> Set<String> {
+            recent.append(peer.name)
+            if recent.count > 64 { recent.removeFirst() }
+            return Set(recent)
+        }
+    }
+
     enum Event {
         case players
         case secured(Peer, Bytes, String, outgoing: Bool)
@@ -91,7 +104,7 @@ final class Radio: @unchecked Sendable {
         me = Peer(certificate: identity.certificate, pin: key.pin, scope: scope)
     }
 
-    func start() throws {
+    func start(localServices: LocalServices) throws {
         dispatchPrecondition(condition: .onQueue(queue))
         let parameters = identity.parameters(queue: queue) { [weak self] fingerprint in
             guard let self else { return false }
@@ -120,6 +133,7 @@ final class Radio: @unchecked Sendable {
         search.includePeerToPeer = true
         let browser = NWBrowser(for: .bonjour(type: Self.service, domain: nil), using: search)
         self.browser = browser
+        let localNames = localServices.register(me)
         browser.stateUpdateHandler = { [weak self] state in
             guard let self, self.browser != nil else { return }
             switch state {
@@ -131,8 +145,8 @@ final class Radio: @unchecked Sendable {
             guard let self, self.browser != nil else { return }
             var found: [Peer: NWEndpoint] = [:]
             for result in results {
-                guard case .service(let name, _, _, _) = result.endpoint,
-                    let peer = Peer(name: name, scope: self.me.scope), peer != self.me,
+                guard case .service(let name, _, _, _) = result.endpoint, !localNames.contains(name),
+                    let peer = Peer(name: name, scope: self.me.scope),
                     self.expected.map(peer.matches) ?? true
                 else { continue }
                 found[peer] = result.endpoint

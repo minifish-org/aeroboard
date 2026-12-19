@@ -10,9 +10,13 @@ final class Client {
     private final class Inbox: @unchecked Sendable {
         let condition = NSCondition()
         var current: Screen?
+        var offered = Set<String>()
         func accept(_ screen: Screen) {
             condition.lock()
             current = screen
+            // Record even a one-frame invitation that a waiter might miss.
+            let lobby = screen.nearby ?? screen.route?.nearby
+            for peer in lobby?.peers ?? [] { offered.insert(peer.label) }
             condition.broadcast()
             condition.unlock()
         }
@@ -30,6 +34,12 @@ final class Client {
     func updateAccess(_ value: GameAccess) { engine.updateAccess(value) }
 
     func send(_ command: Command) { engine.send(command) }
+
+    var offeredNames: Set<String> {
+        inbox.condition.lock()
+        defer { inbox.condition.unlock() }
+        return inbox.offered
+    }
 
     func close(keepFiles: Bool = false) {
         send(.stop)

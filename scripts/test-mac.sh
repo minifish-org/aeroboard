@@ -15,6 +15,10 @@ if [[ "${1:-}" == fleet || "${1:-}" == route ]]; then
     exit
 fi
 test_name=testDesktop
+if [[ "${1:-}" == import ]]; then
+    test_name=testImportSavedGames
+    shift
+fi
 if [[ "${1:-}" == access ]]; then
     test_name=testGuestAccess
     shift

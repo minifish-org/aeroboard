@@ -35,13 +35,28 @@ struct Store: Sendable {
         return match
     }
 
-    func loadRecord(_ id: Bytes) throws -> GameRecord {
+    private func read(_ id: Bytes) throws -> Data {
         guard id.count == 16 else { throw GameError.damaged }
-        let handle = try FileHandle(forReadingFrom: url(id))
+        // Imported folders are external input. Never follow a link or wait on
+        // a pipe disguised as a save. Check the same descriptor we read.
+        let fd = open(url(id).path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
-        guard let raw = try handle.read(upToCount: Self.routeLimit + 1), raw.count <= Self.routeLimit,
-            let header = try? JSONDecoder().decode(Header.self, from: raw)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+            info.st_size > 0, info.st_size <= Self.routeLimit,
+            let raw = try handle.read(upToCount: Self.routeLimit + 1), raw.count == info.st_size
         else { throw GameError.damaged }
+        return raw
+    }
+
+    func loadRecord(_ id: Bytes) throws -> GameRecord {
+        try decode(read(id), id: id)
+    }
+
+    private func decode(_ raw: Data, id: Bytes) throws -> GameRecord {
+        guard let header = try? JSONDecoder().decode(Header.self, from: raw) else { throw GameError.damaged }
         if header.format == 4 {
             guard let file = try? JSONDecoder().decode(File<RouteArchive>.self, from: raw),
                 file.data.setup.id == id, try encoder.encode(file) == raw,
@@ -104,6 +119,45 @@ struct Store: Sendable {
     func create(_ match: Match) throws { try create(.reversi(match)) }
     func create(_ record: GameRecord) throws { try write(record, replacing: nil) }
 
+    #if os(macOS)
+        struct ImportReport: Equatable, Sendable {
+            var imported = 0
+            var identical = 0
+            var conflicts = 0
+            var unreadable = 0
+            var failed = 0
+        }
+
+        /// Copy only verified games from the selected folder. Preserve the
+        /// original bytes, including format 1 keys and any sealed orders.
+        func importGames(from folder: URL) throws -> ImportReport {
+            guard folder.isFileURL else { throw GameError.damaged }
+            let source = Store(directory: folder)
+            let files = try FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
+            var report = ImportReport()
+            for file in files where file.pathExtension == "json" {
+                let name = file.deletingPathExtension().lastPathComponent
+                guard name.utf8.count == 32, let id = Bytes(hex: name),
+                    let raw = try? source.read(id), (try? decode(raw, id: id)) != nil
+                else {
+                    report.unreadable += 1
+                    continue
+                }
+                let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                do {
+                    try install(raw, id: id, replacing: nil, modified: modified)
+                    report.imported += 1
+                } catch let error as POSIXError where error.code == .EEXIST {
+                    if (try? read(id)) == raw { report.identical += 1 } else { report.conflicts += 1 }
+                } catch {
+                    report.failed += 1
+                }
+            }
+            return report
+        }
+    #endif
+
     /// A failed write never publishes the new board or releases an acknowledgement.
     @discardableResult
     func update<T>(_ match: inout Match, _ change: (inout Match) throws -> T) throws -> T {
@@ -154,15 +208,17 @@ struct Store: Sendable {
             raw = try encode(match, format: 3)
         }
         guard raw.count <= (record.kind == .route ? Self.routeLimit : Self.limit) else { throw GameError.damaged }
+        if let old, !record.follows(old) { throw GameError.conflict }
+        try install(raw, id: record.stamp.id, replacing: old)
+    }
+
+    private func install(_ raw: Data, id: Bytes, replacing old: GameRecord?, modified: Date? = nil) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let lock = open(directory.appending(path: ".writer").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw GameError.conflict }
-        let id = record.stamp.id
-        if let old {
-            guard record.follows(old), try loadRecord(id) == old else { throw GameError.conflict }
-        }
+        if let old, try loadRecord(id) != old { throw GameError.conflict }
 
         // Keep the temporary file on the same volume, owner-only even before rename.
         let temp = directory.appending(path: "." + UUID().uuidString)
@@ -171,6 +227,9 @@ struct Store: Sendable {
         defer { unlink(temp.path) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         try handle.write(contentsOf: raw)
+        if let modified {
+            try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: temp.path)
+        }
         try handle.synchronize()
         try handle.close()
         guard renamex_np(temp.path, url(id).path, old == nil ? UInt32(RENAME_EXCL) : 0) == 0

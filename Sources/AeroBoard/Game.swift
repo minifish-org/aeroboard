@@ -3,13 +3,23 @@ import SwiftUI
 @MainActor @Observable
 final class Game {
     enum Page { case main, rules, saves, copy }
-    var page = Page.main
+    var page = Page.main {
+        didSet {
+            #if os(macOS)
+                if page != .saves { importMessage = nil }
+            #endif
+        }
+    }
     var selected = GameKind.reversi
     var level = Level.medium
     #if os(iOS)
         let shop = GameStore()
         var showUnlock = false
         private let usesStoreKit: Bool
+    #else
+        var showImport = false
+        private(set) var importing = false
+        private(set) var importMessage: String?
     #endif
     private(set) var screen: Screen
     @ObservationIgnored private var engine: Engine?
@@ -51,6 +61,40 @@ final class Game {
 
         func refreshPurchases() async {
             if usesStoreKit { await shop.refresh() }
+        }
+    #else
+        var canImport: Bool {
+            !importing && !showImport && (page == .main || page == .saves)
+                && screen.nearby == nil && screen.table == nil && screen.fleet == nil && screen.route == nil
+        }
+
+        // Suggest the pre-sandbox location to the system picker. Only the
+        // folder the player actually selects will be read.
+        static let previousSupportFolder: URL? = {
+            #if DEBUG
+                if ProcessInfo.processInfo.environment["AEROBOARD_SAVES"] != nil {
+                    return saveDirectory.deletingLastPathComponent()
+                }
+            #endif
+            guard let id = Bundle.main.bundleIdentifier else { return nil }
+            return FileManager.default.homeDirectory(forUser: NSUserName())?
+                .appending(path: "Library/Application Support/\(id)", directoryHint: .isDirectory)
+        }()
+
+        func importGames(_ selection: Result<URL, Error>) {
+            guard let engine, !importing else { return }
+            importing = true
+            importMessage = nil
+            page = .saves
+            Task {
+                defer { importing = false }
+                do {
+                    let report = try await engine.importGames(from: selection.get())
+                    importMessage = report.message
+                } catch {
+                    importMessage = "Couldn’t open this folder. Choose your AeroBoard Matches folder and try again."
+                }
+            }
         }
     #endif
 

@@ -79,7 +79,9 @@ Signing is a development step. The app does not need internet access to start a 
 
 ## Existing games
 
-Mac Release builds use App Sandbox. On first launch macOS uses [the migration list](apple/container-migration.plist) to migrate AeroBoard’s own Application Support folder into the app container. Back up the old Matches directory before switching builds. The original folder may move. Unsandboxed development builds and sandboxed releases use separate locations after migration.
+Mac Release builds use App Sandbox. Back up the old Matches directory privately before switching builds. The [migration list](apple/container-migration.plist) asks macOS to move AeroBoard’s Application Support folder when [creating the sandbox](https://developer.apple.com/documentation/security/migrating-your-app-s-files-to-its-app-sandbox-container). Development and sandboxed builds then use separate locations.
+
+If an older game is missing on Mac, return to Home and choose **File → Import Saved Games…** (⇧⌘I). This works even without **Resume**. Choose the **Matches** folder in `~/Library/Application Support/org.minifish.aeroboard/` or your private backup. The same action is available under **Resume**. Verified games are copied into the current library. Import keeps the originals and existing games unchanged, reports duplicates, conflicts and unreadable files, and can be repeated safely.
 
 The primary app uses `Library/Application Support/org.minifish.aeroboard/Matches` inside its home directory. Opening the library verifies existing games without rewriting them. The next accepted change to a version 1 Reversi game upgrades it to format 2. Fleet Duel uses format 3 with private deployment data per device. AeroRoute uses format 4 for its multiplayer ledger, including any locally sealed plan. Games from 0.5 appear as **AeroRoute Classic** and finish under their original rules. New games and rematches use rules 2. Builds before 0.6 cannot open rules 2 games. Same-device Reversi games use the format 2 Reversi log with a new local opponent type. Builds before 0.4 cannot read these games. Keep the original files if a downgrade is planned. Never transfer your private save files to another player. Invalid saves stay untouched.
 
@@ -96,6 +98,7 @@ swift test -j 2
 AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests
 scripts/test-mac.sh access
 scripts/test-mac.sh home
+scripts/test-mac.sh import
 scripts/test-mac.sh offline
 scripts/test-mac.sh fleet
 scripts/test-mac.sh route-local

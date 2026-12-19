@@ -26,6 +26,7 @@ enum Command: Sendable {
 final class Engine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.minifish.aeroboard.game", qos: .userInitiated)
     private let store: Store
+    private let localServices = Radio.LocalServices()
     private let publish: @Sendable (Screen) -> Void
     private var library = Library()
     private var current: GameRecord?
@@ -55,6 +56,30 @@ final class Engine: @unchecked Sendable {
     func send(_ command: Command) {
         queue.async { self.perform { try self.handle(command) } }
     }
+
+    #if os(macOS)
+        /// The picker grants temporary read access. Keep the grant only for
+        /// this operation and serialize it with normal game saves and loads.
+        func importGames(from folder: URL) async throws -> Store.ImportReport {
+            try await withCheckedThrowingContinuation { response in
+                queue.async {
+                    response.resume(
+                        with: Result {
+                            guard !self.stopped, self.current == nil, self.room == nil, !self.nearby else {
+                                throw GameError.illegal
+                            }
+                            let scoped = folder.startAccessingSecurityScopedResource()
+                            defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+                            let report = try self.store.importGames(from: folder)
+                            self.library = try self.store.list()
+                            self.note = ""
+                            self.render()
+                            return report
+                        })
+                }
+            }
+        }
+    #endif
 
     /// Only the local StoreKit observer can change access. Invalidate an
     /// unstarted invitation on revocation, never a game already on disk.
@@ -144,7 +169,7 @@ final class Engine: @unchecked Sendable {
             self.perform { try self.receive(event) }
         }
         self.radio = radio
-        try radio.start()
+        try radio.start(localServices: localServices)
     }
 
     private func receive(_ event: Radio.Event) throws {
@@ -197,7 +222,7 @@ final class Engine: @unchecked Sendable {
     private func openRoute(_ game: RouteMatch?) throws {
         exitGame()
         kind = .route
-        let room = RouteRoom(queue: queue, store: store, game: game) { [weak self] in
+        let room = RouteRoom(queue: queue, store: store, game: game, localServices: localServices) { [weak self] in
             self?.render()
         }
         self.room = room

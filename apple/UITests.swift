@@ -29,7 +29,8 @@ final class UITests: XCTestCase {
         continueAfterFailure = false
         #if os(macOS)
             let saves = desktopProfiles.appendingPathComponent("test-" + profileID)
-            app.launchEnvironment["AEROBOARD_SAVES"] = saves.path
+            app.launchEnvironment["AEROBOARD_SAVES"] =
+                name.contains("ImportSavedGames") ? saves.appendingPathComponent("Matches").path : saves.path
             if offlinePID != nil {
                 assertOfflineProcess()
                 app.activate()
@@ -307,6 +308,63 @@ final class UITests: XCTestCase {
             }
             XCTFail("The foreground game did not resume")
             return false
+        }
+
+        func testImportSavedGames() throws {
+            defer { app.terminate() }
+            let files = FileManager.default
+            let profile = desktopProfiles.appendingPathComponent("test-" + profileID)
+            let source = profile.appendingPathComponent("Matches")
+            let saves = profile.appendingPathComponent("Current")
+            routeButton("Same device")
+            routeButton("C4")
+            XCTAssertTrue(element("Game status").label.contains("White to play"))
+            routeButton("Back")
+            XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
+            app.terminate()
+            app.launchEnvironment["AEROBOARD_SAVES"] = saves.path
+            let name = try XCTUnwrap(files.contentsOfDirectory(atPath: source.path).first { $0.hasSuffix(".json") })
+            let original = try Data(contentsOf: source.appendingPathComponent(name))
+            app.launch()
+            XCTAssertTrue(app.buttons["Play AI"].waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["Resume"].exists)
+
+            func pickSource() {
+                let panel = app.sheets.firstMatch
+                XCTAssertTrue(panel.waitForExistence(timeout: 6))
+                let folder = panel.popUpButtons["where popup"]
+                XCTAssertEqual(folder.value as? String, profile.lastPathComponent)
+                let matches = panel.textFields.matching(NSPredicate(format: "value == 'Matches'")).firstMatch
+                XCTAssertTrue(matches.waitForExistence(timeout: 5))
+                matches.click()
+                let confirm = panel.buttons["Import"]
+                XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+                confirm.click()
+                XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(element("Import result").waitForExistence(timeout: 8))
+            }
+            app.typeKey("i", modifierFlags: [.command, .shift])
+            XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Resume"].exists)
+            app.typeKey("i", modifierFlags: [.command, .shift])
+            pickSource()
+            XCTAssertEqual(element("Import result").displayedText, "Imported 1 game.")
+            routeButton("Import saved games…")
+            pickSource()
+            XCTAssertEqual(element("Import result").displayedText, "1 already saved.")
+            XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent(name)), original)
+            XCTAssertEqual(try Data(contentsOf: saves.appendingPathComponent(name)), original)
+            app.terminate()
+            app.launch()
+            routeButton("Resume")
+            let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reversi'"))
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertEqual(rows.count, 1)
+            rows.firstMatch.click()
+            XCTAssertTrue(element("Game status").waitForExistence(timeout: 5))
+            XCTAssertTrue(element("Game status").label.contains("White to play"))
         }
 
         func testDesktop() {
@@ -803,9 +861,15 @@ extension UITests {
             let c4 = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'C4,'")).firstMatch
             XCTAssertTrue(c4.waitForExistence(timeout: 8))
             c4.tap()
+            // The opening position also has legal moves. Wait for the peer's
+            // reply before taking the baseline for all three interruptions.
+            let reply = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Move 2 · '")).firstMatch
+            XCTAssertTrue(reply.waitForExistence(timeout: 12))
+            let receipt = reply.label
             XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 8))
             snapshot("Shared")
             let available = Set(legal.allElementsBoundByIndex.map(\.identifier))
+            XCTAssertEqual(available, ["C2", "D3", "E6", "F5"])
             XCUIDevice.shared.press(.home)
             // Wait until our opponent has actually observed the lost stream.
             // iOS can pass through runningBackground between XCTest polls.
@@ -814,6 +878,7 @@ extension UITests {
             app.activate()
             XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 20))
             _ = try await read("restored-1")
+            XCTAssertEqual(reply.label, receipt)
             XCTAssertEqual(Set(legal.allElementsBoundByIndex.map(\.identifier)), available)
             for interruption in 2...3 {
                 app.terminate()
@@ -826,6 +891,7 @@ extension UITests {
                 app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nearby'")).firstMatch.tap()
                 XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 25))
                 _ = try await read("restored-\(interruption)")
+                XCTAssertEqual(reply.label, receipt)
                 XCTAssertEqual(Set(legal.allElementsBoundByIndex.map(\.identifier)), available)
             }
             snapshot("Reconnected")

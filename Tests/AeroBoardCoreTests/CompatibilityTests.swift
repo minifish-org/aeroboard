@@ -48,6 +48,13 @@ final class CompatibilityTests: XCTestCase {
         let checksum = Bytes(payload.utf8).sha256.map(String.init).joined(separator: ",")
         let raw = Data("{\"format\":1,\"data\":\(payload),\"checksum\":[\(checksum)]}".utf8)
         try raw.write(to: store.url(setup.id))
+        #if os(macOS)
+            let destination = try temporaryStore()
+            defer { try? FileManager.default.removeItem(at: destination.directory) }
+            XCTAssertEqual(try destination.importGames(from: store.directory).imported, 1)
+            XCTAssertEqual(try Data(contentsOf: destination.url(setup.id)), raw)
+            XCTAssertEqual(try destination.load(setup.id), match)
+        #endif
         var restored = try store.load(setup.id)
         XCTAssertTrue(restored.pending)
         XCTAssertEqual(try restored.history(), try match.history())

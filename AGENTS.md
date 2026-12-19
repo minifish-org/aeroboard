@@ -83,6 +83,7 @@ scripts/apple.sh sim
 scripts/apple.sh device
 scripts/test-mac.sh access
 scripts/test-mac.sh home
+scripts/test-mac.sh import
 scripts/test-mac.sh fleet
 scripts/test-mac.sh route-local
 scripts/test-mac.sh route

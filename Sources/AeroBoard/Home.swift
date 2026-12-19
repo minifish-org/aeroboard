@@ -367,12 +367,55 @@ struct Cover: View {
     }
 }
 
+#if os(macOS)
+    /// Available even when a new sandbox has no games and Home has no Resume button.
+    struct SavedGameCommands: Commands {
+        @FocusedValue(Game.self) private var game
+
+        var body: some Commands {
+            CommandGroup(after: .newItem) {
+                Button("Import Saved Games…") { game?.showImport = true }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                    .disabled(game?.canImport != true)
+            }
+        }
+    }
+
+    extension Store.ImportReport {
+        var message: String {
+            if self == Self() { return "No games found. Choose the Matches folder from your old AeroBoard library." }
+            var lines: [String] = []
+            if imported > 0 { lines.append(imported == 1 ? "Imported 1 game." : "Imported \(imported) games.") }
+            if identical > 0 { lines.append("\(identical) already saved.") }
+            if conflicts > 0 {
+                lines.append(
+                    conflicts == 1 ? "Kept 1 different local copy." : "Kept \(conflicts) different local copies.")
+            }
+            if unreadable > 0 {
+                let files = unreadable == 1 ? "file" : "files"
+                lines.append("Skipped \(unreadable) unreadable or incompatible \(files).")
+            }
+            if failed > 0 { lines.append("Couldn’t save \(failed). Check free space and try again.") }
+            return lines.joined(separator: " ")
+        }
+    }
+#endif
+
 struct LibraryPage: View {
     @Environment(Game.self) private var game
 
     var body: some View {
         VStack(spacing: 16) {
             Header(title: "Saved games")
+            #if os(macOS)
+                if game.importing {
+                    ProgressView("Checking saved games…")
+                } else if let message = game.importMessage {
+                    Text(message).font(.label(15)).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("Import result")
+                }
+            #endif
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(game.screen.games) { item in
@@ -406,6 +449,12 @@ struct LibraryPage: View {
                     }
                 }
             }
+            #if os(macOS)
+                ActionButton(title: "Import saved games…", symbol: "square.and.arrow.down", primary: false) {
+                    game.showImport = true
+                }
+                .disabled(!game.canImport)
+            #endif
         }
         .padding(16)
         .frame(maxWidth: 520)

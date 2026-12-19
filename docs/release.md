@@ -1,17 +1,22 @@
 # AeroBoard 1.0 release checklist
 
-This is the configuration for the first store release. The local Xcode catalog is test data. It does not create an App Store Connect record or set a live price.
+Build 10 reached internal TestFlight on 19 December 2026 for iOS, iPadOS and macOS. Both platforms share one App Store Connect record and the same single-tester group. Distribution remains manual. The [Mac upgrade and saved games](validation.md#importing-saved-games) were verified in the installed beta. The app and first purchase still need public App Review. The local Xcode catalog remains separate from the App Store Connect product.
 
 ## Product
 
 | Setting | Value |
 | --- | --- |
-| App | AeroBoard · Games / Board / Strategy |
-| Bundle ID | `org.minifish.aeroboard` |
-| Version | 1.0 (9) |
+| App Store name | AeroBoard: Travel Board Games |
+| Installed name | AeroBoard |
+| App Store Apple ID | `6849515137` |
+| Bundle ID and SKU | `org.minifish.aeroboard` |
+| Proposed categories | Games / Board / Strategy |
+| Version | 1.0 (10) |
 | iOS and iPadOS | Free download, ages and territories to be confirmed in App Store Connect |
 | macOS | Permanently free, no purchase UI, StoreKit observer or receipt requirement |
 | One iOS non-consumable | `org.minifish.aeroboard.full` |
+| In-App Purchase Apple ID | `6849515559` |
+| Purchase availability | 175 current storefronts. New storefronts require a separate decision. |
 | Reference name | Full Game |
 | US base price | US$2.99 once. Let Apple set equivalent local prices and show StoreKit’s `displayPrice`. |
 | Display name | AeroBoard Full Game |
@@ -23,7 +28,7 @@ Use the iPhone and iPad build for the purchase. Keep each [localized purchase de
 
 ## English listing draft
 
-**Name** — AeroBoard
+**Name** — AeroBoard: Travel Board Games
 
 **Subtitle** — Tabletop games for travelers
 
@@ -66,7 +71,7 @@ For the guest path, use a second mobile device without the purchase. Enable Wi-F
 ## Archive and submit
 
 1. Verify rights, icon, age rating, country availability, support contact, privacy responses, accessibility answers and export compliance. The app uses Apple TLS and CryptoKit for identity, signatures and commitments. Complete Apple’s encryption questionnaire before setting any exemption flag. The support page accepts public reports. Confirm the [contact information required in each storefront](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) before submission.
-2. Check the explicit bundle identifier, developer agreements, tax and banking setup. Choose the distribution team in Xcode. Create the free app record, add the mobile non-consumable with the exact identifier above and set its price and localization. Configure mobile and macOS versions separately. Do not load the Xcode test catalog in the App Store sandbox.
+2. Check the explicit bundle identifier, developer agreements, tax and banking setup. Choose the distribution team in Xcode. Reuse the existing app and mobile non-consumable. Verify their prices and localization. App availability for public release is a separate decision from purchase availability. Configure mobile and macOS versions separately. Do not load the Xcode test catalog in the App Store sandbox.
 3. Run the [test commands](../README.md#verification), including `scripts/test-ios.sh checkout`. Review [measured results](validation.md) and repeat the hardware checks below. For an interactive local transaction choose the Purchases scheme with an iPhone or iPad simulator. The normal AeroBoard scheme has no test storefront.
 4. Use Product → Archive with **AeroBoard**, Release, and the generic iOS and Mac destinations. Alternatively run the commands below with a development team and installed signing profiles. Both archives contain private build metadata. Keep them outside Git.
 
@@ -80,6 +85,6 @@ for platform in iOS macOS; do
 done
 ```
 
-5. Validate and distribute through Organizer with App Store Connect signing. Use TestFlight or Apple’s sandbox on devices to check the actual listing and receipts. Verify a purchase, restore on a second device, relaunch offline, refund, approval and guest reconnect. Keep the Mac free even with a different Apple Account. Check clean installs, a migrated Mac library, iPad rotation and three- and four-device groups. Airplane-mode claims need the physical verification described in [validation](validation.md).
+5. Validate and distribute through Organizer with App Store Connect signing. Use a fresh build number for a new binary. The [internal group](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) uses manual distribution. Add each processed build separately. On devices, test a free guest joining a Mac before buying. Then verify a [TestFlight sandbox purchase](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testing-subscriptions-and-in-app-purchases-in-testflight/), restore on a second device, relaunch offline, refund, approval and guest reconnect. Keep the Mac free even with a different Apple Account. Check clean installs, a migrated Mac library, iPad rotation and three- and four-device groups. Airplane-mode claims need the physical verification described in [validation](validation.md).
 6. Capture current gameplay at [accepted display sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), including large iPhone, 13-inch iPad and Mac. Use a separate [review screenshot](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) showing the purchase item and price. Keep temporary names, pairing codes, personal data and test-only indicators out of public screenshots.
 7. Verify support and privacy URLs without signing in. Submit the [first purchase with the mobile version](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase). Uploading, submitting for review and releasing to the public are separate actions.

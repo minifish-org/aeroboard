@@ -12,6 +12,49 @@ final class NetworkTests: XCTestCase {
             "Set AEROBOARD_NETWORK_TESTS=1 to use Bonjour.")
     }
 
+    func testSearchAgainExcludesPreviousNamesButKeepsOtherClients() throws {
+        let host = try Client(access: .full)
+        let guest = try Client()
+        defer {
+            host.close()
+            guest.close()
+        }
+        func lobby(_ client: Client, except old: String? = nil) throws -> Nearby {
+            let screen = try client.wait("Fresh search") {
+                let state = $0.nearby ?? $0.route?.nearby
+                return state?.state == .browsing && state?.name != old
+            }
+            return try XCTUnwrap(screen.nearby ?? screen.route?.nearby)
+        }
+        func discover(_ client: Client, _ name: String) throws {
+            try client.wait("Discover the independent player") {
+                ($0.nearby ?? $0.route?.nearby)?.peers?.contains { $0.label == name && $0.token != nil } == true
+            }
+        }
+        for activity in [Command.fleetDuel, .nearby, .aeroRoute] {
+            var own = Set<String>()
+            host.send(activity)
+            guest.send(activity)
+            let friend = try XCTUnwrap(lobby(guest).name)
+            var name = try XCTUnwrap(lobby(host).name)
+            for _ in 0..<3 {
+                own.insert(name)
+                try discover(guest, name)
+                try discover(host, friend)
+                host.send(.reconnect)
+                name = try XCTUnwrap(lobby(host, except: name).name)
+            }
+            try discover(guest, name)
+            try discover(host, friend)
+            XCTAssertTrue(host.offeredNames.contains(friend))
+            XCTAssertTrue(host.offeredNames.isDisjoint(with: own), "Offered to invite our own name in \(activity)")
+            for client in [host, guest] {
+                client.send(.home)
+                try client.wait("Left the lobby") { $0.nearby == nil && $0.route == nil }
+            }
+        }
+    }
+
     func testWrongCodeDeclineAndCancelDoNotSave() throws {
         let a = try Client()
         let b = try Client()

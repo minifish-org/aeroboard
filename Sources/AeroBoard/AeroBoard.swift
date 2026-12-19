@@ -11,6 +11,7 @@ struct AeroBoardApp: App {
             .windowResizability(.contentMinSize)
             .defaultSize(width: 1080, height: 752)
             .windowStyle(.hiddenTitleBar)
+            .commands { SavedGameCommands() }
         #else
             WindowGroup { Root() }
         #endif
@@ -36,6 +37,15 @@ private struct Root: View {
         #if os(iOS)
             .sheet(isPresented: $game.showUnlock) { UnlockSheet(shop: game.shop) }
             .task { await game.observePurchases() }
+        #else
+            .focusedSceneValue(game)
+            .disabled(game.importing)
+            .fileImporter(isPresented: $game.showImport, allowedContentTypes: [.folder]) { result in
+                game.importGames(result)
+            }
+            .fileDialogDefaultDirectory(Game.previousSupportFolder)
+            .fileDialogConfirmationLabel("Import")
+            .fileDialogMessage("Choose your old AeroBoard Matches folder. Existing games will stay unchanged.")
         #endif
         .onChange(of: phase) { _, phase in
             if phase == .background { game.send(.suspend(true)) }

@@ -1,8 +1,70 @@
 # AeroBoard validation
 
+## AeroBoard 1.0 (10) · Nearby refresh and Mac recovery
+
+19 December 2026, Singapore time. M4 MacBook Air running macOS 27.2.1, Xcode 27.2 and Swift 6.4.2. We reproduced the brief appearance of this Mac's own name in [build 9](#fleet-duel-with-a-free-iphone-guest) and checked the eight games missing from its library.
+
+Xcode uploaded the macOS archive at 20:20:51 and the universal iOS archive at 20:22:26. After processing and the system-only encryption questionnaire, we added each build to **AeroBoard Internal** manually. App Store Connect listed one tester and both builds 9 and 10 for iOS and macOS. No external beta or public review was submitted. The installed Mac app at `/Applications/AeroBoard.app` had build number 10, a receipt, a verified TestFlight Beta Distribution signature, App Sandbox, both network entitlements and read-only access to user-selected files.
+
+### Search again
+
+With Local Network access enabled, run `AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests/testSearchAgain`. Two independent clients enter each of the three lobbies and find each other. One client changes its name three times per game. The test records every published player list so a transient invitation cannot escape detection between samples. The original code offered a retired local name. With the fix, both clients discovered each other after all nine refreshes and the sender never offered itself. A separate test checks that another service with the same short label stays eligible.
+
+In the installed Mac beta, open **Fleet Duel → Nearby**, note the temporary name and click **Search again with a new name**. We repeated this three times. Each check found a new name and **Looking for Fleet Duel players…** with no invitation to any earlier name. The UI samples were taken 1.01, 0.52 and 0.59 seconds after the clicks. These intervals include UI automation. No invitation was sent.
+
+### Importing saved games
+
+1. Before updating, **Resume** in the Mac beta contained only the completed 18-shot game from build 9. The original unsandboxed directory and its private backup matched byte for byte. Read-only replay verified all eight original games, including six signed histories.
+2. At 20:27 we updated through TestFlight. The existing game was still the only entry. From **Resume → Import saved games…** we selected the old `~/Library/Application Support/org.minifish.aeroboard/Matches` folder. The app reported **Imported 8 games.** A repeat reported **8 already saved.** The source still matched the private backup afterward.
+3. After quitting and reopening the installed app, **Resume** listed the same nine games in date order. The new Fleet Duel result still read **18 shots · CF641B**. An imported Fleet Duel showed **26 shots · 787C72**. The imported AeroRoute result showed **20 rounds · 6C01D6**, P1 $55.33 and P2 $52.67. The original Reversi match at move 42 still showed Black 30 and White 12 in the list. We left unfinished games untouched.
+
+#### Isolated import checks
+
+- On a development-signed Release build with a separate sandbox, we created a new game before supplying an old Matches folder. **File → Import Saved Games…** opened the previous Application Support location. Selecting **Matches** added the older game without replacing the new one. A second import found the identical copy. After relaunch both games were present. Opening the imported Reversi board showed Black's last move at C4 and White to play.
+- `scripts/test-mac.sh import` uses a separate debug app and two temporary libraries. It creates a game, relaunches against an empty library without **Resume**, cancels the system picker, imports, repeats the import and checks both files byte for byte. After a cold launch it reopens the single saved game. An initial test that typed a path through the input method produced a different leading punctuation character. The test now selects the actual folder shown in the panel.
+- Store tests covered exact format 1 signed history, a locked fleet, sealed AeroRoute orders, modification dates, owner-only permissions, damaged and conflicting destinations, oversized input, mismatched IDs, a symbolic link, a named pipe, a busy writer and retry. An import never replaces an existing game.
+
+### Regression checks for build 10
+
+- Strict Swift formatting, the warnings-as-errors Swift build and all three `scripts/apple.sh` builds passed. The generic device build was unsigned. Both signed archives passed verification. All 40 recorded app inputs still matched the archive inputs after testing.
+- `AEROBOARD_NETWORK_TESTS=1 AEROBOARD_VERIFY_LIBRARY="$HOME/Library/Application Support/org.minifish.aeroboard/Matches" swift test -j 2 -Xswiftc -warnings-as-errors` ran in 96.6 seconds. Of 87 cases, 82 passed, including 15 network cases. The five cases requiring UI runners were skipped in this invocation and passed separately via the [UI scripts](../README.md#verification).
+- The seven Mac and eight iOS script runs covered Home, guest access, offline Reversi, Same device, import, the three Nearby games and the isolated StoreKit purchase and refund. We reused one iPhone 18 Pro simulator on iOS 27.2. Each Fleet Duel run verified 21 shots on both clients. Each AeroRoute UI agreed with three independent clients on the same scores. The final codes were `0FA30E` on the Mac run and `9A6FCF` on the simulator run.
+- The first `scripts/test-ios.sh nearby` run captured the opening position at move 0 after tapping C4, then compared an empty set of legal moves against move 2 after reconnect. The UI test now waits for the second move's receipt and checks the receipt and all four legal targets after each interruption. The rerun passed after backgrounding and two cold starts. From the test's Resume or activation marker to the peer reporting connected took 1.65, 1.38 and 1.77 seconds, excluding cold launch and navigation. Both clients agreed after 62 actions, Black 19 and White 45. The test also verified a rematch and a separate AI continuation. This change affected only the test runner.
+
+### Physical checks still open for build 10
+
+At 20:41 the paired iPhone 16 Pro on iOS 27.2.1 still reported build 9. Update through TestFlight, open **Fleet Duel → Join Nearby** on the phone and **Fleet Duel → Nearby** on Mac. Refresh once on each device, verify only the current remote name is offered by the Mac, then invite and compare all 12 characters. Repeat the guest interruption and resume checks. The earlier phone match used build 9. No build 10 phone or iPad game, router-free setup, Bluetooth state, physical purchase or restoration was verified in this run.
+
+## AeroBoard 1.0 (9) · Internal TestFlight
+
+19 December 2026, Singapore time. Both Release archives were uploaded from Xcode 27.2. App Store Connect showed **Testing** for both iOS (including iPad) and macOS in the same internal group. Distribution is manual. The one invited tester appeared as installed on iPhone. Mac installation was verified separately below. Installation on iPad and a transaction on a physical device remain unverified. No public review or external beta was submitted.
+
+- The iOS upload succeeded at 19:32. For macOS, a restrictive `umask 077` at export caused Apple to reject files readable only by root. The archive itself had normal permissions. Re-exporting that same archive under `umask 022` succeeded at 19:34. Keep credentials and logs in a private directory. Use `xcodebuild -exportArchive` with automatic signing, `method=app-store-connect`, `destination=upload` and `manageAppVersionAndBuildNumber=false` to retain the chosen build number.
+- For both builds, the dependency and binary checks found only Apple system implementations of encryption and signing in Network, Security and CryptoKit. The [Apple encryption questionnaire](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/) cleared for both builds. Recheck this if the implementation changes.
+- App prices were zero across 175 storefronts. The mobile non-consumable was configured with the US$2.99 base price, US English localization, review screenshot and notes. Reopening availability showed all current regions selected and future regions unchecked. Apple marked the purchase ready to submit. The [first purchase still needs submission with the app](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase).
+- Before upgrading an unsandboxed Mac install, back up the original Matches folder privately. A read-only replay of the backup verified eight matches including six signed histories. The free guest test below ran before any TestFlight purchase. Buying in TestFlight and restoring on a second device remain pending. [Apple notes that sandbox metadata updates can take an hour](https://developer.apple.com/documentation/technotes/tn3186-troubleshooting-in-app-purchases-availability-in-the-sandbox).
+
+### Mac TestFlight installation
+
+At 19:48 on the M4 MacBook Air running macOS 27.2.1, the TestFlight client installed version 1.0 (9) in `/Applications/AeroBoard.app`. The running binary came from this location, had a receipt and was signed with TestFlight Beta Distribution. The 0.6.0 (8) developer copy remained in the user's Applications folder and was quit before launching the beta. Use Open in TestFlight to avoid launching the wrong copy.
+
+The first TestFlight Home screen did not show Resume for the old games. The previous unsandboxed library still contained eight games matching the private backup. The isolated migration test below did not establish migration under the TestFlight distribution identity. Check the existing library before switching builds and keep the backup separate from any new games.
+
+### Fleet Duel with a free iPhone guest
+
+On 19 December 2026, the Mac above invited an iPhone 16 Pro running iOS 27.2.1. CoreDevice confirmed AeroBoard 1.0 (9) on the phone. The player operated the phone and Codex used the regular Mac controls.
+
+1. Open **Fleet Duel → Nearby** on Mac. On the free iPhone open **Fleet Duel → Join Nearby** and stay on **Waiting for an invitation**. Both screens must show **Fleet Duel**. A phone in Reversi or AeroRoute did not appear in the Mac's Fleet Duel list.
+2. Select the phone's temporary name on Mac. Compare all 12 characters on both devices. The phone accepted with **Accept & verify** and the Mac confirmed with **Codes match**. The Mac log recorded the outgoing connection at 19:57:29.732 and the ready state at 19:57:29.929. Those 197 ms exclude discovery and the players' code comparison.
+3. The Mac shuffled its fleet. Both players locked their ships and the Mac fired first at C3. Game `6A0F` ended at about 19:59:16 with **iPhone 9, Mac 5**. Both screens showed **18 shots · CF641B**. The phone player confirmed free entry and no purchase prompt through settlement. The Mac remained connected with no observed pause or reconnect.
+
+**Search again** reproduced a transient stale entry on Mac. Note the current name in an empty Fleet Duel lobby and tap the button once. At 0.62 s the Mac had a new name and offered to invite its own previous name. By 2.95 s the old entry was gone and the same search continued. Leaving the lobby open allowed the phone to appear when it selected Fleet Duel. This remains a build 9 UI issue.
+
+Local Network access worked on both devices. Mac Wi-Fi was on. We did not isolate the devices from a router or record the phone's radio settings or Bluetooth state. This run covers normal guest play. It does not establish router-free operation, recovery during a guest game or purchase restoration.
+
 ## AeroBoard 1.0 (9) · Free guest play and mobile unlock
 
-19 December 2026, Singapore time. M4 MacBook Air on macOS 27.2.1, Xcode 27.2, Swift 6.4.2 and the existing iPhone 18 Pro simulator on iOS 27.2. No changes to live App Store pricing or customer accounts. The [release checklist](release.md) describes the remaining store and hardware steps.
+19 December 2026, Singapore time. M4 MacBook Air on macOS 27.2.1, Xcode 27.2, Swift 6.4.2 and the existing iPhone 18 Pro simulator on iOS 27.2. The local tests below ran before App Store Connect setup. The [release checklist](release.md) describes the remaining store and hardware steps.
 
 ### Purchase and guest access
 
@@ -30,7 +92,7 @@ For the single non-consumable, immediately enumerating current entitlements some
 
 ### Remaining checks
 
-Verify the configured product in Apple’s sandbox and TestFlight, including restoration on a different device signed in to the same account, cold launch with radios disabled after purchase and an unentitled friend joining a Mac. Recheck iPad layouts in both orientations, a full physical two-iPhone game and three- and four-device play. Record radio states, permission state, discovery and recovery times. The earlier physical results below apply to their recorded builds. Same-Mac peers, a simulator and a network-denied process do not establish airplane-mode performance.
+Verify the configured product in Apple’s sandbox and TestFlight, including restoration on a different device signed in to the same account and cold launch with radios disabled after purchase. Test a free guest reconnecting to a Mac and joining AeroRoute. Recheck iPad layouts in both orientations, a full physical two-iPhone game and three- and four-device play. Record radio states, permission state, discovery and recovery times. The earlier physical results below apply to their recorded builds. Same-Mac peers, a simulator and a network-denied process do not establish airplane-mode performance.
 
 ## AeroRoute 0.6.0 (8) · One choice per round
 

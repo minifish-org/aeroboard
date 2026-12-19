@@ -74,6 +74,7 @@ final class RouteRoom {
 
     private let queue: DispatchQueue
     private let store: Store
+    private let localServices: Radio.LocalServices
     private let changed: () -> Void
     private let key: SigningKey?
     private var game: RouteMatch?
@@ -88,9 +89,13 @@ final class RouteRoom {
     private var note = ""
     private var resume = false
 
-    init(queue: DispatchQueue, store: Store, game: RouteMatch?, changed: @escaping () -> Void) {
+    init(
+        queue: DispatchQueue, store: Store, game: RouteMatch?, localServices: Radio.LocalServices,
+        changed: @escaping () -> Void
+    ) {
         self.queue = queue
         self.store = store
+        self.localServices = localServices
         self.game = game
         self.changed = changed
         key = game == nil ? SigningKey() : game?.key
@@ -173,7 +178,7 @@ final class RouteRoom {
             self.changed()
         }
         let link = Link(id, radio, seat: other)
-        try radio.start()
+        try radio.start(localServices: localServices)
         return link
     }
 
