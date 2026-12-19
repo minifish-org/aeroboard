@@ -15,11 +15,11 @@ This is the configuration for the first store release. The local Xcode catalog i
 | Reference name | Full Game |
 | US base price | US$2.99 once. Let Apple set equivalent local prices and show StoreKit’s `displayPrice`. |
 | Display name | AeroBoard Full Game |
-| Description | Host Fleet Duel and AeroRoute. Friends join for free. |
+| Description | Invite friends to Fleet Duel and AeroRoute. |
 | App Support | [AeroBoard support](https://github.com/minifish-org/aeroboard/blob/main/SUPPORT.md) |
 | Privacy policy | [AeroBoard privacy policy](https://raw.githubusercontent.com/minifish-org/aeroboard/main/apple/Privacy.txt) |
 
-Use the iPhone and iPad build for the purchase. Friends playing together do not need Family Sharing. One Mac or one unlocked mobile device invites up to three mobile guests. The mobile purchase does not transfer to the guests’ accounts. Keep the mobile app and Mac version in the [same app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) when distributing both through Apple.
+Use the iPhone and iPad build for the purchase. Keep each [localized purchase description](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) within 45 characters. Friends playing together do not need Family Sharing. One Mac or one unlocked mobile device invites up to three mobile guests. The mobile purchase does not transfer to the guests’ accounts. Keep the mobile app and Mac version in the [same app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) when distributing both through Apple.
 
 ## English listing draft
 

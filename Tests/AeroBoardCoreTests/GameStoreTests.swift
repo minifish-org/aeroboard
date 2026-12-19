@@ -36,6 +36,21 @@
             }
         }
 
+        func testLocalCatalog() async throws {
+            let session = try session()
+            defer { session.clearTransactions() }
+            let shop = GameStore()
+            await shop.loadPrice()
+            let product = try XCTUnwrap(shop.product)
+            XCTAssertEqual(product.id, GameStore.productID)
+            XCTAssertEqual(product.type, .nonConsumable)
+            XCTAssertEqual(product.price, Decimal(299) / 100)
+            XCTAssertTrue((2...30).contains(product.displayName.count))
+            XCTAssertTrue((1...45).contains(product.description.count))
+            XCTAssertFalse(product.displayPrice.isEmpty)
+            XCTAssertTrue(session.allTransactions().isEmpty)
+        }
+
         func testBuyReopenRestoreAndRefund() async throws {
             let session = try session()
             defer { session.clearTransactions() }
@@ -45,10 +60,7 @@
             await shop.refresh()
             XCTAssertEqual(shop.access, .free)
             await shop.loadPrice()
-            let product = try XCTUnwrap(shop.product)
-            XCTAssertEqual(product.id, GameStore.productID)
-            XCTAssertEqual(product.type, .nonConsumable)
-            XCTAssertFalse(product.displayPrice.isEmpty)
+            _ = try XCTUnwrap(shop.product)
             await shop.buy { _ in .userCancelled }
             XCTAssertEqual(shop.access, .free)
             XCTAssertTrue(shop.message.isEmpty)

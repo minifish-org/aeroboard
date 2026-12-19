@@ -24,11 +24,15 @@ if [[ "${1:-}" == purchase || "${1:-}" == checkout ]]; then
         'AEROBOARD_TEST_HOST=$(BUILT_PRODUCTS_DIR)/AeroBoard.app/AeroBoard'
         AEROBOARD_APP_ID=org.minifish.aeroboard.testing)
     suite=AeroBoardCoreTests/GameStoreTests
-    xcodebuild "${store_options[@]}" -only-testing:"$suite" -skip-testing:"$suite/testRefundFromUI" test
+    # Start a fresh install with the local catalog before the first payment.
+    # A cold simulator can route that first payment to the Apple ID sign-in sheet.
+    xcodebuild "${store_options[@]}" -only-testing:"$suite/testLocalCatalog" test
+    xcodebuild "${store_options[@]}" -only-testing:"$suite" \
+        -skip-testing:"$suite/testLocalCatalog" -skip-testing:"$suite/testRefundFromUI" test
     if [[ "$1" == checkout ]]; then
         export TEST_RUNNER_AEROBOARD_CHECKOUT=1
         "$0" checkout-ui
-        xcodebuild "${store_options[@]}" -only-testing:"$suite/testRefundFromUI" test-without-building
+        xcodebuild "${store_options[@]}" -only-testing:"$suite/testRefundFromUI" test
     fi
     exit
 fi
