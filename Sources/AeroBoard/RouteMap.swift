@@ -78,10 +78,7 @@ struct RouteMap: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(Press())
-                    .accessibilityLabel(
-                        city.name + (city == airline.home ? ", your base, P\(player + 1)" : "")
-                            + (airline.hubs.contains(city) ? ", hub" : "") + ", routes"
-                    )
+                    .accessibilityLabel(airportDescription(city))
                     .accessibilityIdentifier("Airport \(city.code)")
                     .position(city.point(size))
                 }
@@ -97,41 +94,60 @@ struct RouteMap: View {
         let other = board.airlines.indices.filter { $0 != player }.reduce(0) {
             $0 + board.airlines[$1].flights[line.id]
         }
+        let status = board.classic ? "" : ", \(board.market(line).waiting) waiting"
         return
-            "\(line.a.name) to \(line.b.name), \(line.demand) passengers, your planes \(mine), competing planes \(other)"
+            "\(line.a.name) to \(line.b.name), \(line.demand) passengers\(status), your planes \(mine), competing planes \(other)"
+    }
+
+    private func airportDescription(_ city: RouteCity) -> String {
+        if city == airline.home { return "\(city.name), your base, P\(player + 1), routes" }
+        let fee = airline.airports.contains(city) ? "your airport" : "airport $\(city.fee)"
+        return "\(city.name), \(fee)" + (airline.hubs.contains(city) ? ", hub" : "") + ", routes"
     }
 
     private func marker(_ line: RouteLine, _ scale: CGFloat) -> some View {
         let chosen = selected == line.id
         let open = airline.flights[line.id] > 0
-        let reachable = airline.openingFee(line) != nil
+        let waiting = board.classic ? line.demand : board.market(line).waiting
+        let reachable = board.classic ? airline.openingFee(line) != nil : board.offer(line, for: player).available
         let diameter = (chosen ? 26.0 : 20.0) * scale
-        return Text("\(line.demand)")
-            .font(.label((chosen ? 15 : 12) * scale))
-            .foregroundStyle(chosen ? Color.ink : open ? Color.white : reachable ? Color.ink : Color.mutedInk)
-            .frame(width: diameter, height: diameter)
-            .background(
-                chosen ? Color.gold : open ? .airline(player) : Color.card.opacity(reachable ? 1 : 0.75), in: Circle()
-            )
-            .overlay {
-                Circle().strokeBorder(
-                    chosen ? Color.ink : Color.ink.opacity(reachable ? 0.45 : 0.2), lineWidth: chosen ? 2 : 1)
+        return Group {
+            if waiting == 0 {
+                Image(systemName: "checkmark")
+            } else {
+                Text("\(waiting)")
             }
+        }
+        .font(.label((chosen ? 15 : 12) * scale))
+        .foregroundStyle(chosen ? Color.ink : open ? Color.white : reachable ? Color.ink : Color.mutedInk)
+        .frame(width: diameter, height: diameter)
+        .background(
+            chosen ? Color.gold : open ? .airline(player) : Color.card.opacity(reachable ? 1 : 0.75), in: Circle()
+        )
+        .overlay {
+            Circle().strokeBorder(
+                chosen ? Color.ink : Color.ink.opacity(reachable ? 0.45 : 0.2), lineWidth: chosen ? 2 : 1)
+        }
     }
 
     private func airport(_ city: RouteCity, _ scale: CGFloat) -> some View {
-        let home = board.airlines.firstIndex { $0.home == city }
         let own = airline.airports.contains(city)
+        let home = board.classic ? board.airlines.firstIndex { $0.home == city } : (own ? player : nil)
         let selectedLine = RouteLine.all[selected]
         let endpoint = selectedLine.a == city || selectedLine.b == city
         return HStack(spacing: 2) {
             if city == airline.home {
                 Image(systemName: "person.fill").font(.system(size: 10 * scale))
+            } else if own && !board.classic {
+                Image(systemName: "building.2.fill").font(.system(size: 9 * scale))
             }
             if airline.hubs.contains(city) {
                 Image(systemName: "star.fill").font(.system(size: 9 * scale))
             }
             Text(city.code).font(.system(size: 12.5 * scale, weight: .bold, design: .rounded))
+            if !own && !board.classic {
+                Text("$\(city.fee)").font(.label(11 * scale)).foregroundStyle(Color.mutedInk)
+            }
         }
         .fixedSize(horizontal: true, vertical: true)
         .padding(.horizontal, 7 * scale)
@@ -159,7 +175,7 @@ struct RouteMap: View {
             context.stroke(path, with: .color(.gold), lineWidth: CGFloat(8 + 3 * operators.count) * scale)
         }
         if operators.isEmpty {
-            let reachable = airline.openingFee(line) != nil
+            let reachable = !board.classic || airline.openingFee(line) != nil
             context.stroke(
                 path, with: .color(Color.ink.opacity(reachable ? 0.56 : 0.27)),
                 style: StrokeStyle(lineWidth: reachable ? 1.9 : 1.3, lineCap: .round, dash: [4, 4]))

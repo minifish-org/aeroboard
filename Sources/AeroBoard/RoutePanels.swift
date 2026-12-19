@@ -169,7 +169,7 @@ struct RouteManage: View {
     }
 }
 
-struct RouteGuide: View {
+struct ClassicGuide: View {
     var body: some View {
         Text("AeroRoute").font(.display(31))
         Text(
@@ -201,7 +201,7 @@ struct RouteGuide: View {
         )
         part(
             "Standings",
-            "Tap the scores to check profit and assets. Count cash, $3 per plane, $1 per new airport, $5 per upgraded hub and $1 per open route. Equal top scores share the win. Rematches rotate starting cities."
+            "Tap the scores to check profit and assets. Count cash, $3 per plane, $1 per new airport, $5 per upgraded hub and $1 per open route. Equal top scores share the win. A rematch uses the new rules."
         )
         part(
             "Nearby",
@@ -211,6 +211,107 @@ struct RouteGuide: View {
             part(
                 "Keyboard",
                 "Use ⌘L for routes, ⇧⌘M to manage your airline, ⌘I for standings, ⌘Z to undo and ⌘Return to lock. Escape closes a panel or goes back."
+            )
+        #endif
+    }
+
+    private func part(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.label(18)).foregroundStyle(Color.pine)
+            Text(detail).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct MarketList: View {
+    let table: RouteTable
+    let airport: RouteCity?
+    let current: Int
+    let select: (Int) -> Void
+
+    var body: some View {
+        let me = table.player
+        if let airport {
+            let own = table.board.airlines[me].airports.contains(airport)
+            Text(airport.name).font(.display(26))
+            Text(
+                own
+                    ? "Your airport · No further fee"
+                    : "Build once for $\(airport.fee) when serving waiting passengers."
+            )
+            .font(.label(15)).foregroundStyle(Color.mutedInk)
+        } else {
+            Text("Pick a route to preview it. Each number shows people still waiting.")
+                .foregroundStyle(Color.mutedInk)
+        }
+        let list = RouteLine.all.filter { airport == nil || $0.a == airport || $0.b == airport }
+        ForEach(list) { line in
+            let offer = table.board.offer(line, for: me)
+            Button {
+                select(line.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("\(line.a.name) – \(line.b.name)").font(.label(16))
+                        Spacer(minLength: 2)
+                        if offer.available {
+                            Text(offer.change.signed).font(.label(16)).monospacedDigit().foregroundStyle(Color.pine)
+                        }
+                        if line.id == current { Image(systemName: "checkmark.circle.fill") }
+                    }
+                    if offer.available {
+                        let status = offer.market.full ? "All seated" : "\(offer.market.waiting) waiting"
+                        Text("\(status) · \(offer.action) · Airport fees $\(offer.fee)")
+                            .font(.label(14)).foregroundStyle(Color.mutedInk)
+                    } else {
+                        Text(offer.reason).font(.label(14)).foregroundStyle(Color.mutedInk)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+                .background(current == line.id ? Color.gold.opacity(0.28) : Color.card, in: .rect(cornerRadius: 14))
+            }
+            .buttonStyle(Press()).accessibilityIdentifier("Select \(line.label)")
+        }
+    }
+}
+
+struct RouteGuide: View {
+    var body: some View {
+        Text("AeroRoute").font(.display(31))
+        Text(
+            "Win with the highest score. Your score is the value of your current tickets minus your airport fees. Ties share the win."
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        part(
+            "First flight",
+            "Everyone starts in Hong Kong. Tap a number to choose a route. Send one plane or pass. Choices are revealed together. A pass saves no planes, and you can fly again next round."
+        )
+        part(
+            "Follow the passengers",
+            "Numbers show how many people still need a seat. One plane seats three. Each ticket is worth $2. Three people flying to Bangkok bring $6. Pay $3 for Bangkok and your score goes up $3 if others pass."
+        )
+        part(
+            "Build once",
+            "Fly anywhere people are waiting. Pay the marked price for each airport you lack, even if both are new. Your planes stay on their routes. A flight can lower your score to reach a new city."
+        )
+        part(
+            "Compete for tickets",
+            "A checkmark means everyone has a seat. You can still enter once if you already have both airports and no plane on that route. Airlines share fares in proportion to their planes. On a $12 route, two planes against one get $8 and $4."
+        )
+        part(
+            "When the game ends",
+            "Seat the last passenger or have everyone pass in the same round. All choices count before scoring. Tap the scores to see how each airline did."
+        )
+        part(
+            "Play together",
+            "On one device, hand it over before the next player starts. In Nearby, compare every pairing code. If someone disconnects, resume the same game together."
+        )
+        #if os(macOS)
+            part(
+                "Keyboard",
+                "Use ⌘L for routes, ⌘I for standings, ⌘Return to fly and ⌘P to pass. Escape closes a panel or goes back."
             )
         #endif
     }

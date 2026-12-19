@@ -91,13 +91,25 @@ struct NearbyPage: View {
         .padding(.vertical, 21)
         .frame(maxWidth: .infinity)
         .background(Color.mint, in: .rect(cornerRadius: 21))
-        Text(
-            game.screen.kind == .route
-                ? "Open AeroRoute → Nearby on each device. Turn on Wi-Fi and allow Local Network access. One person invites the others, one at a time."
-                : "Open \(game.screen.kind.rawValue) and tap Nearby on both devices. Turn on Wi-Fi, allow Local Network access and choose the name on the other screen."
-        )
-        .font(.system(size: 16))
-        .fixedSize(horizontal: false, vertical: true)
+        if game.screen.access.canStart(game.screen.kind) {
+            invitations
+        } else {
+            Text("Waiting for an invitation").font(.display(22))
+                .accessibilityIdentifier("Waiting for invitation")
+            Text(
+                "Ask a friend who unlocked \(game.screen.kind.rawValue) to open Nearby and invite \(name). You can join for free."
+            )
+            .font(.system(size: 16)).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        ActionButton(title: "Search again", symbol: "arrow.clockwise", primary: false) {
+            game.send(.reconnect)
+        }
+    }
+
+    @ViewBuilder private var invitations: some View {
+        Text(instructions).font(.system(size: 16))
+            .fixedSize(horizontal: false, vertical: true)
         Text("Players nearby").font(.display(21)).frame(maxWidth: .infinity, alignment: .leading)
         if let peers = lobby.peers, !peers.isEmpty {
             ForEach(peers, id: \.label) { player in
@@ -126,8 +138,16 @@ struct NearbyPage: View {
         } else {
             Text("Looking for players…").font(.label(16)).foregroundStyle(Color.mutedInk)
         }
-        ActionButton(title: "Search again", symbol: "arrow.clockwise", primary: false) {
-            game.send(.reconnect)
+    }
+
+    private var instructions: String {
+        switch game.screen.kind {
+        case .reversi:
+            "Open Reversi → Nearby on both devices. Turn on Wi-Fi, allow Local Network access and choose the name on the other screen."
+        case .fleet:
+            "Your friend can play free. Have them choose Fleet Duel → Join Nearby or Nearby. Turn on Wi-Fi, allow Local Network access and invite their name below."
+        case .route:
+            "Friends can play free. Have them choose AeroRoute → Join Nearby or Nearby. Turn on Wi-Fi and allow Local Network access. Invite one player at a time."
         }
     }
 

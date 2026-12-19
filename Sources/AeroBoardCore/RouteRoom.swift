@@ -281,7 +281,7 @@ final class RouteRoom {
                 link.invited = outgoing
                 link.confirmed = false
                 link.accepted = false
-                if outgoing { try link.send(.invite(rules: 1)) }
+                if outgoing { try link.send(.invite(rules: RouteBoard.currentRules)) }
             }
         case .message(.leave), .message(.decline), .lost:
             if game == nil { try cancel(link, message: "A player left. You can invite again.") } else { try lost(link) }
@@ -302,7 +302,7 @@ final class RouteRoom {
     private func pair(_ message: RouteMessage, _ link: Link) throws {
         switch message {
         case .invite(let rules) where !link.outgoing:
-            guard rules == 1 else { throw GameError.version }
+            guard rules == RouteBoard.currentRules else { throw GameError.version }
             link.invited = true
         case .verified where link.invited:
             link.accepted = true
@@ -373,7 +373,7 @@ final class RouteRoom {
     }
 
     private func nextGame(_ setup: RouteSetup) -> RouteSetup {
-        RouteSetup(count: setup.count, rotation: (setup.rotation + 1) % setup.count, pins: setup.pins)
+        RouteSetup(count: setup.count, pins: setup.pins)
     }
 
     private func vote(_ player: Int, yes: Bool) throws {
@@ -394,6 +394,7 @@ final class RouteRoom {
         guard link.live, let key else { throw GameError.invalid }
         if case .roster(let proposed) = message {
             try proposed.validate()
+            guard proposed.rules == RouteBoard.currentRules else { throw GameError.version }
             guard game == nil, seat != 0, let mine = proposed.pins.firstIndex(of: key.pin),
                 mine != 0, proposed.rotation == 0, proposed.pins.first == link.pin
             else { throw GameError.identity }
@@ -406,7 +407,7 @@ final class RouteRoom {
             if let game {
                 let next = nextGame(game.setup)
                 guard game.agreed, optedIn, proposed.id != game.setup.id,
-                    proposed.rotation == next.rotation, proposed.pins == next.pins
+                    proposed.rules == next.rules, proposed.rotation == next.rotation, proposed.pins == next.pins
                 else { throw GameError.invalid }
             } else if proposed != roster {
                 throw GameError.identity

@@ -1,4 +1,4 @@
-/// Market and link order are part of AeroRoute rules 1. The 16 links are
+/// Market and link order are shared by both rules versions. The 16 links are
 /// undirected. Stable indices keep orders small and settlement reproducible.
 enum RouteCity: Int, CaseIterable, Codable, Sendable {
     case pek, icn, tyo, sha, tpe, hkg, bkk, mnl, kul, sin, cgk, dps
@@ -26,7 +26,7 @@ enum RouteCity: Int, CaseIterable, Codable, Sendable {
     var fee: Int { market.3 }
 }
 
-struct RouteLine: Identifiable, Sendable {
+struct RouteLine: Identifiable, Equatable, Sendable {
     let id: Int
     let a, b: RouteCity
     var label: String { a.code + "–" + b.code }
@@ -48,6 +48,10 @@ struct RouteLine: Identifiable, Sendable {
 }
 
 enum RouteAction: Codable, Equatable, Sendable {
+    case fly(Int)
+    case pass
+
+    // Only a rules 1 save can contain the following actions.
     case open(Int)
     case buy
     case add(Int)
@@ -78,6 +82,22 @@ struct Airline: Equatable, Sendable {
         airports = [home]
     }
 
+    init() {
+        self.init(home: .hkg)
+        planes = 0
+        cash = 0
+    }
+
+    var airportCost: Int { airports.reduce(0) { $0 + ($1 == home ? 0 : $1.fee) } }
+
+    fileprivate mutating func fly(_ line: RouteLine) {
+        airports.formUnion([line.a, line.b])
+        flights[line.id] += 1
+        planes += 1
+    }
+
+    // MARK: Classic airline accounting for games started in 0.5
+
     var idle: Int { planes - flights.reduce(0, +) }
     var routes: Int { flights.count { $0 > 0 } }
     var fleetValue: Int { planes * Self.planeValue }
@@ -97,6 +117,7 @@ struct Airline: Equatable, Sendable {
     func cost(_ action: RouteAction) -> Int? {
         let amount: Int
         switch action {
+        case .fly, .pass: return nil
         case .open(let i):
             guard flights.indices.contains(i), flights[i] == 0, idle > 0,
                 let fee = openingFee(RouteLine.all[i])
@@ -139,6 +160,7 @@ struct Airline: Equatable, Sendable {
             guard budget >= 0, let cost = next.cost(action) else { throw GameError.illegal }
             next.cash -= cost
             switch action {
+            case .fly, .pass: throw GameError.illegal
             case .open(let i):
                 let line = RouteLine.all[i]
                 next.airports.formUnion([line.a, line.b])
@@ -207,37 +229,84 @@ struct RouteReport: Equatable, Sendable {
 }
 
 struct RouteBoard: Equatable, Sendable {
-    static let rounds = 15
-    static func offices(_ count: Int) -> [RouteCity] {
+    enum End: UInt8, Sendable {
+        case covered = 1
+        case allPassed, classic
+    }
+
+    static let currentRules: UInt8 = 2
+    static let classicRounds = 15
+    private static func offices(_ count: Int) -> [RouteCity] {
         switch count {
         case 3: [.sin, .pek, .hkg]
         case 4: [.sin, .pek, .tyo, .kul]
         default: [.sin, .pek]
         }
     }
+    let classic: Bool
     private(set) var airlines: [Airline]
     private(set) var completed = 0
+    private(set) var end: End?
+    private(set) var scores: [RouteMoney]
+    private(set) var lastMoves: [RouteAction] = []
+    private(set) var changes: [RouteMoney] = []
     private(set) var reports: [RouteReport] = []
-    var finished: Bool { completed == Self.rounds }
+    var finished: Bool { end != nil }
 
-    init(count: Int, rotation: Int = 0) throws {
+    init(count: Int, rotation: Int = 0, rules: UInt8 = Self.currentRules) throws {
+        guard rules == 1 || rules == Self.currentRules else { throw GameError.version }
         guard (2...4).contains(count), (0..<count).contains(rotation) else { throw GameError.invalid }
-        let start = Self.offices(count)
-        airlines = (0..<count).map { Airline(home: start[($0 + rotation) % count]) }
+        classic = rules == 1
+        if classic {
+            let start = Self.offices(count)
+            airlines = (0..<count).map { Airline(home: start[($0 + rotation) % count]) }
+            scores = airlines.map { RouteMoney(dollars: $0.assets) }
+        } else {
+            guard rotation == 0 else { throw GameError.invalid }
+            airlines = Array(repeating: Airline(), count: count)
+            scores = Array(repeating: .zero, count: count)
+        }
     }
 
     var ranking: [Int] {
-        airlines.indices.sorted { airlines[$0].assets > airlines[$1].assets }
+        scores.indices.sorted { scores[$0] > scores[$1] }
     }
 
     func place(_ seat: Int) -> Int {
-        1 + airlines.count { $0.assets > airlines[seat].assets }
+        1 + scores.count { $0 > scores[seat] }
     }
 
     var winners: [Int] {
-        guard finished, let best = airlines.map(\.assets).max() else { return [] }
-        return airlines.indices.filter { airlines[$0].assets == best }
+        guard finished, let best = scores.max() else { return [] }
+        return scores.indices.filter { scores[$0] == best }
     }
+
+    /// Validate against the same opening map, then reveal every choice together.
+    /// Pass creates no reserve. Scores are the current network's value, never
+    /// the sum of previous rounds. No sealed or partial row can end the game.
+    mutating func settle(_ plans: [[RouteAction]]) throws {
+        guard !finished, plans.count == airlines.count else { throw GameError.illegal }
+        if classic {
+            try settleClassic(plans)
+            return
+        }
+        for i in airlines.indices { try validate(plans[i], for: i) }
+        lastMoves = plans.map { $0[0] }
+        for (i, move) in lastMoves.enumerated() {
+            if case .fly(let index) = move { airlines[i].fly(RouteLine.all[index]) }
+        }
+        let previous = scores
+        let lines = RouteLine.all.map(market)
+        scores = airlines.indices.map { seat in
+            lines.reduce(.zero) { $0 + $1.fares(seat) } - RouteMoney(dollars: airlines[seat].airportCost)
+        }
+        changes = zip(scores, previous).map(-)
+        completed += 1
+        if lines.allSatisfy(\.full) { end = .covered }
+        if lastMoves.allSatisfy({ $0 == .pass }) { end = .allPassed }
+    }
+
+    // MARK: Frozen rules 1 replay and play-through
 
     /// Hamilton apportionment with a rotating priority for equal remainders.
     static func passengers(demand: Int, planes: [Int], first: Int) -> [Int] {
@@ -278,12 +347,13 @@ struct RouteBoard: Equatable, Sendable {
     }
 
     /// All orders read the same opening position. No mutation until all validate.
-    mutating func settle(_ plans: [[RouteAction]]) throws {
-        guard !finished, plans.count == airlines.count else { throw GameError.illegal }
+    private mutating func settleClassic(_ plans: [[RouteAction]]) throws {
         var next = try zip(airlines, plans).map { try $0.planning($1) }
         reports = traffic(next)
         for i in next.indices { next[i].settle(reports[i]) }
         airlines = next
+        scores = next.map { RouteMoney(dollars: $0.assets) }
         completed += 1
+        if completed == Self.classicRounds { end = .classic }
     }
 }

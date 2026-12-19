@@ -27,15 +27,28 @@ struct Packet: Codable, Sendable {
 struct Frames {
     static let version = 2
     static let limit = 32 * 1024
+    // Four players can reveal up to 84 rows including individual passes.
+    // Keep the original bound on other links and every non-history packet.
+    static let routeLimit = 96 * 1024
+    private let maximum: Int
     private var buffer = Data()
     private var expected: Int?
     var incomplete: Bool { !buffer.isEmpty || expected != nil }
+
+    init(routeGroup: Bool = false) {
+        maximum = routeGroup ? Self.routeLimit : Self.limit
+    }
+
+    private static func limit(for message: Message) -> Int {
+        if case .route(.history) = message { return routeLimit }
+        return limit
+    }
 
     static func encode(_ message: Message) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         let body = try encoder.encode(Packet(version: version, message: message))
-        guard body.count <= limit else { throw GameError.invalid }
+        guard body.count <= limit(for: message) else { throw GameError.invalid }
         var bytes = withUnsafeBytes(of: UInt32(body.count).bigEndian) { Data($0) }
         bytes.append(body)
         return bytes
@@ -52,14 +65,16 @@ struct Frames {
                 if buffer.count == expected {
                     let packet = try JSONDecoder().decode(Packet.self, from: buffer)
                     guard packet.version == Self.version else { throw GameError.version }
-                    guard messages.count < 128 else { throw GameError.invalid }
+                    guard expected <= Self.limit(for: packet.message), messages.count < 128 else {
+                        throw GameError.invalid
+                    }
                     messages.append(packet.message)
                     buffer.removeAll(keepingCapacity: true)
                     self.expected = nil
                 }
             } else if buffer.count == 4 {
                 let length = buffer.reduce(0) { ($0 << 8) | Int($1) }
-                guard (1...Self.limit).contains(length) else { throw GameError.invalid }
+                guard (1...maximum).contains(length) else { throw GameError.invalid }
                 expected = length
                 buffer.removeAll(keepingCapacity: true)
             }

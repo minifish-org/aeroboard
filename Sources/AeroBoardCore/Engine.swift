@@ -30,6 +30,7 @@ final class Engine: @unchecked Sendable {
     private var library = Library()
     private var current: GameRecord?
     private var kind = GameKind.reversi
+    private var access: GameAccess
     private var match: Match? { current?.discs }
     private var search: Task<Void, Never>?
     private var searchID: UUID?
@@ -44,14 +45,29 @@ final class Engine: @unchecked Sendable {
     private var stopped = false
     private var playable: Bool { !suspended && (!nearby || session?.phase == .playing) }
 
-    init(store: Store, publish: @escaping @Sendable (Screen) -> Void) {
+    init(store: Store, access: GameAccess = .free, publish: @escaping @Sendable (Screen) -> Void) {
         self.store = store
+        self.access = access
         self.publish = publish
         send(.home)
     }
 
     func send(_ command: Command) {
         queue.async { self.perform { try self.handle(command) } }
+    }
+
+    /// Only the local StoreKit observer can change access. Invalidate an
+    /// unstarted invitation on revocation, never a game already on disk.
+    func updateAccess(_ value: GameAccess) {
+        queue.async {
+            guard !self.stopped, value != self.access else { return }
+            self.access = value
+            if !value.canStart(self.kind), self.current == nil, self.room?.screen.table == nil {
+                self.exitGame()
+                self.note = "Purchase access changed. You can still join a nearby game."
+            }
+            self.render()
+        }
     }
 
     private func perform(_ operation: () throws -> Void) {
@@ -77,7 +93,7 @@ final class Engine: @unchecked Sendable {
         publish(
             Screen(
                 table: match.map { Table($0, playable: playable) }, nearby: lobby,
-                games: library.games, damaged: library.damaged, note: note, kind: kind,
+                games: library.games, damaged: library.damaged, note: note, access: access, kind: kind,
                 fleet: current?.duel.map { FleetTable($0, playable: playable) }, route: room?.screen))
     }
 
@@ -212,6 +228,17 @@ final class Engine: @unchecked Sendable {
     }
 
     private func handleActive(_ command: Command) throws {
+        // A guest still browses, accepts, reconnects and votes on a rematch
+        // with the same people. Check the actual command, even from stale UI.
+        switch command {
+        case .invite, .depart:
+            guard access.canStart(kind) else { return }
+        case .localRoute:
+            guard access.canStart(.route) else { return }
+        case .rematch where room?.screen.table?.local == true:
+            guard access.canStart(.route) else { return }
+        default: break
+        }
         switch command {
         case .home:
             exitGame()

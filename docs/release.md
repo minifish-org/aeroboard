@@ -1,0 +1,85 @@
+# AeroBoard 1.0 release checklist
+
+This is the configuration for the first store release. The local Xcode catalog is test data. It does not create an App Store Connect record or set a live price.
+
+## Product
+
+| Setting | Value |
+| --- | --- |
+| App | AeroBoard · Games / Board / Strategy |
+| Bundle ID | `org.minifish.aeroboard` |
+| Version | 1.0 (9) |
+| iOS and iPadOS | Free download, ages and territories to be confirmed in App Store Connect |
+| macOS | Permanently free, no purchase UI, StoreKit observer or receipt requirement |
+| One iOS non-consumable | `org.minifish.aeroboard.full` |
+| Reference name | Full Game |
+| US base price | US$2.99 once. Let Apple set equivalent local prices and show StoreKit’s `displayPrice`. |
+| Display name | AeroBoard Full Game |
+| Description | Host Fleet Duel and AeroRoute. Friends join for free. |
+| App Support | [AeroBoard support](https://github.com/minifish-org/aeroboard/blob/main/SUPPORT.md) |
+| Privacy policy | [AeroBoard privacy policy](https://raw.githubusercontent.com/minifish-org/aeroboard/main/apple/Privacy.txt) |
+
+Use the iPhone and iPad build for the purchase. Friends playing together do not need Family Sharing. One Mac or one unlocked mobile device invites up to three mobile guests. The mobile purchase does not transfer to the guests’ accounts. Keep the mobile app and Mac version in the [same app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) when distributing both through Apple.
+
+## English listing draft
+
+**Name** — AeroBoard
+
+**Subtitle** — Tabletop games for travelers
+
+**Keywords** — reversi,board,strategy,travel,offline,nearby,friends,airlines,ships,pass and play
+
+**Promotional text**
+
+Share a board or play on your own screens. One person can invite the whole table, even when nobody has an internet connection.
+
+**Description for iPhone and iPad**
+
+Bring three tabletop games along for the trip. Play on the same device or connect nearby over Wi-Fi. No game accounts, ads or subscriptions.
+
+Reversi is free. Flip discs against a friend on one screen, play on separate devices or challenge the built-in computer opponent.
+
+In Fleet Duel, hide three ships and take turns firing across two private charts. Look for ripples to track down the last ship.
+
+In AeroRoute, two to four players compete for passengers across twelve cities. Choose one flight or pass. Everyone reveals their plans together. Share a device or play Nearby.
+
+Join a friend’s invitation to any game for free. One optional purchase lets you invite friends to Fleet Duel and AeroRoute and start AeroRoute on a shared device. A Mac with AeroBoard can also invite you for free.
+
+Games save on each device. To resume a shared game, bring the same players and devices back together. Nearby needs Wi-Fi and Local Network access. Buy or restore the full game while connected to the App Store.
+
+**Mac listing**
+
+Use the same introduction and game descriptions. Replace the final two paragraphs with the following.
+
+All three games are free on Mac. Invite friends using iPhone, iPad or Mac, including friends using the free mobile version. Play Reversi or AeroRoute on the same Mac, or give everyone a private screen with Nearby.
+
+Games save on each device. To resume a shared game, bring the same players and devices back together. Nearby needs Wi-Fi and Local Network access.
+
+## Review notes
+
+No game login or demo account is required. On the initial screen choose Reversi → Play AI for a solo game, or Same device for two people. Help → Privacy policy opens the bundled policy offline.
+
+On iPhone or iPad, select Fleet Duel or AeroRoute → Unlock both games. The single non-consumable unlocks both games. Check the price, purchase once and choose Start playing. Both games now show Nearby, and AeroRoute shows Same device. Relaunch to verify persistence. A previous purchaser can open the same sheet and choose Restore purchases. Mac always includes all modes and has no purchase screen.
+
+For the guest path, use a second mobile device without the purchase. Enable Wi-Fi on both devices, choose the same game and allow Local Network access. On a Mac or unlocked mobile device choose Nearby. On the free device choose Join Nearby. The inviter selects the temporary name from the guest’s screen. Compare all 12 code characters in person and confirm on both screens. Fleet Duel needs one guest. In AeroRoute invite one to three guests, then select Start with the displayed player count. Guests can finish the game, resume and vote on a rematch. There is no receipt exchange or account linking.
+
+## Archive and submit
+
+1. Verify rights, icon, age rating, country availability, support contact, privacy responses, accessibility answers and export compliance. The app uses Apple TLS and CryptoKit for identity, signatures and commitments. Complete Apple’s encryption questionnaire before setting any exemption flag. The support page accepts public reports. Confirm the [contact information required in each storefront](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) before submission.
+2. Check the explicit bundle identifier, developer agreements, tax and banking setup. Choose the distribution team in Xcode. Create the free app record, add the mobile non-consumable with the exact identifier above and set its price and localization. Configure mobile and macOS versions separately. Do not load the Xcode test catalog in the App Store sandbox.
+3. Run the [test commands](../README.md#verification), including `scripts/test-ios.sh checkout`. Review [measured results](validation.md) and repeat the hardware checks below. For an interactive local transaction choose the Purchases scheme with an iPhone or iPad simulator. The normal AeroBoard scheme has no test storefront.
+4. Use Product → Archive with **AeroBoard**, Release, and the generic iOS and Mac destinations. Alternatively run the commands below with a development team and installed signing profiles. Both archives contain private build metadata. Keep them outside Git.
+
+```sh
+for platform in iOS macOS; do
+  xcodebuild -jobs 2 -project AeroBoard.xcodeproj -scheme AeroBoard \
+    -configuration Release -destination "generic/platform=$platform" \
+    -derivedDataPath ".build/apple/StoreArchives-$platform" \
+    -archivePath "$PWD/.build/AeroBoard-$platform.xcarchive" \
+    "DEVELOPMENT_TEAM=$TEAM_ID" CODE_SIGN_STYLE=Automatic archive
+done
+```
+
+5. Validate and distribute through Organizer with App Store Connect signing. Use TestFlight or Apple’s sandbox on devices to check the actual listing and receipts. Verify a purchase, restore on a second device, relaunch offline, refund, approval and guest reconnect. Keep the Mac free even with a different Apple Account. Check clean installs, a migrated Mac library, iPad rotation and three- and four-device groups. Airplane-mode claims need the physical verification described in [validation](validation.md).
+6. Capture current gameplay at [accepted display sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), including large iPhone, 13-inch iPad and Mac. Use a separate [review screenshot](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) showing the purchase item and price. Keep temporary names, pairing codes, personal data and test-only indicators out of public screenshots.
+7. Verify support and privacy URLs without signing in. Submit the [first purchase with the mobile version](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase). Uploading, submitting for review and releasing to the public are separate actions.

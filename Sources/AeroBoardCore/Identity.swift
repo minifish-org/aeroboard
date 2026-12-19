@@ -18,8 +18,8 @@ struct Peer: Hashable, Sendable {
             case .resumeReversi: "r2-"
             case .fleet: "f2-"
             case .resumeFleet: "d2-"
-            case .route: "a2-"
-            case .resumeRoute: "g2-"
+            case .route: "a3-"
+            case .resumeRoute: "g3-"
             }
         }
 

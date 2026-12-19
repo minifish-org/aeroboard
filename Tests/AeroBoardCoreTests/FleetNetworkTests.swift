@@ -13,13 +13,46 @@ final class FleetNetworkTests: XCTestCase {
     }
 
     func testFleetOverBonjourPlacementRecoveryAndRematch() throws {
+        try play(simultaneous: true)
+    }
+
+    func testOnePurchaseWithGuestThroughRecoveryAndRematch() throws {
+        try play(simultaneous: false)
+    }
+
+    func testFreeClientsCanSeeEachOtherButCannotInvite() throws {
         let a = try Client()
         let b = try Client()
         defer {
             a.close()
             b.close()
         }
-        try a.invite(b, simultaneous: true, game: .fleet)
+        a.send(.fleetDuel)
+        b.send(.fleetDuel)
+        let token = try a.find(XCTUnwrap(b.lobby(.browsing).name))
+        a.send(.invite(token))
+        // Access changes and commands use the same serial queue. This checks
+        // the result of the earlier command without timing a network timeout.
+        a.updateAccess(.full)
+        let ready = try a.wait("Unlocked while browsing") { $0.access == .full }
+        XCTAssertEqual(ready.nearby?.state, .browsing)
+        a.send(.invite(token))
+        _ = try b.lobby(.comparing)
+        a.updateAccess(.free)
+        _ = try a.wait("Withdraw unconfirmed invite") { $0.access == .free && $0.nearby == nil }
+        _ = try b.lobby(.browsing)
+        XCTAssertTrue(try a.store.list().games.isEmpty)
+        XCTAssertTrue(try b.store.list().games.isEmpty)
+    }
+
+    private func play(simultaneous: Bool) throws {
+        let a = try Client(access: .full)
+        let b = try Client(access: simultaneous ? .full : .free)
+        defer {
+            a.close()
+            b.close()
+        }
+        try a.invite(b, simultaneous: simultaneous, game: .fleet)
         let (first, second) = try a.duel("First fleet") { $0.playable }.us == .black ? (a, b) : (b, a)
         let start = try first.duel("Opening") { !$0.locked }
         let id = start.position.id
@@ -53,7 +86,7 @@ final class FleetNetworkTests: XCTestCase {
         _ = try first.lobby(.paused)
         first.close(keepFiles: true)
         _ = try second.lobby(.reconnecting)
-        let restarted = try Client(using: first.store)
+        let restarted = try Client(using: first.store, access: first === a || simultaneous ? .full : .free)
         defer { restarted.close(keepFiles: true) }
         let home = try restarted.wait("Saved duel") { $0.games.count == 1 }
         XCTAssertEqual(home.games.first?.kind, .fleet)
@@ -90,6 +123,7 @@ final class FleetNetworkTests: XCTestCase {
         restarted.send(.branch)
         restarted.send(.home)
         let library = try restarted.wait("No AI in Fleet Duel") { $0.fleet == nil && $0.games.count == 2 }
+        XCTAssertEqual(library.access, first === a || simultaneous ? .full : .free)
         XCTAssertTrue(library.games.allSatisfy { $0.kind == .fleet && $0.level == nil })
         restarted.send(.resume(id.hex))
         let archive = try restarted.wait("Show archived result offline") { $0.fleet?.finished == true }

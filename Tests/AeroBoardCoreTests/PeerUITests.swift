@@ -124,7 +124,7 @@
                 XCTAssertEqual(runner.terminationStatus, 0)
                 return
             }
-            let mac = try Client()
+            let mac = try Client(access: game == .fleet ? .full : .free)
             defer { mac.close() }
             mac.send(game == .fleet ? .fleetDuel : .nearby)
             let first = try XCTUnwrap(mac.lobby(.browsing).name)
@@ -133,7 +133,14 @@
             mac.send(.invite(try mac.find(phone)))
             _ = try mac.lobby(.comparing)
             _ = try read("declining")
-            let next = try mac.wait("decline") { $0.nearby?.state == .browsing && $0.nearby?.name != first }
+            var next = try mac.wait("decline") { $0.nearby?.state == .browsing && $0.nearby?.name != first }
+            if game == .fleet {
+                mac.updateAccess(.free)
+                mac.send(.fleetDuel)
+                next = try mac.wait("Join after switching roles") {
+                    $0.access == .free && $0.nearby?.state == .browsing
+                }
+            }
             try publish("mac-again", XCTUnwrap(next.nearby?.name))
             let invitation = try mac.lobby(.comparing, timeout: 20)
             guard invitation.incoming == true, try invitation.name == read("phone") else { throw GameError.identity }
@@ -284,8 +291,13 @@
             }
             let first = try guests[0].airline(0)
             let id = first.position.id
-            var player = RouteSampler(seed: 42)
-            for round in 0..<15 {
+            // The UI passes on the first row, then the four players cover
+            // all 91 seats. Rows describe the three independent guests.
+            let flights = [
+                [8, 8, 9], [10, 10, 9], [12, 12, 11], [14, 14, 13], [7, 7, 7],
+                [5, 5, 6], [4, 3, 4], [2, 2, 3], [1, 0, 1],
+            ]
+            for round in flights.indices {
                 if round == 2 {
                     _ = try guests[2].airline(round)
                     guests[2].send(.suspend(true))
@@ -314,11 +326,13 @@
                             _ = try read("locked")
                         }
                     }
-                    let plan = try player.plan(in: table.board, seat: i + 1)
-                    guest.send(.plan(try XCTUnwrap(table.turn), plan))
+                    guest.send(.plan(try XCTUnwrap(table.turn), [.fly(flights[round][i])]))
                 }
             }
-            let final = try guests[0].airline(15)
+            let final = try guests[0].airline(flights.count)
+            XCTAssertEqual(final.board.end, .covered)
+            XCTAssertEqual(final.board.waiting, 0)
+            XCTAssertEqual(final.board.scores.map(\.description), ["$2.67", "$7.67", "$7.67", "$15"])
             _ = try read("complete")
             let root: URL
             if let sim {
@@ -331,14 +345,14 @@
                 throw GameError.invalid
             }
             for (i, guest) in guests.enumerated() {
-                let table = try guest.airline(15)
+                let table = try guest.airline(flights.count)
                 XCTAssertEqual(table.position, final.position)
                 guard case .route(let other) = try guest.store.loadRecord(id), other.seat == i + 1,
                     other.history == saved.history && other.agreed && table.board == saved.board
                 else { throw GameError.divergent }
             }
             try publish("digest", final.digest)
-            print("AeroRoute UI and three peers agreed \(final.digest) \(saved.board.airlines.map(\.assets))")
+            print("AeroRoute UI and three peers agreed \(final.digest) \(saved.board.scores)")
             for guest in guests {
                 _ = try guest.route("Vote to play again") { $0.votes.contains(0) }
                 guest.send(.rematch)
@@ -346,12 +360,13 @@
             for guest in guests {
                 let next = try guest.airline(0)
                 XCTAssertNotEqual(next.position.id, id)
-                XCTAssertEqual(next.board.airlines[0].home, .pek)
+                XCTAssertEqual(next.board.airlines[0].home, .hkg)
             }
             // Reverse the roles. The app must also be able to receive an
             // invitation into an existing party and submit as its third seat.
             _ = try read("leave")
             let inviter = guests[0]
+            inviter.updateAccess(.full)
             inviter.send(.aeroRoute)
             guests[1].send(.aeroRoute)
             guests[2].send(.home)
@@ -369,10 +384,10 @@
             inviter.send(.depart(try XCTUnwrap(trio.roster)))
             for client in guests.prefix(2) {
                 let turn = try XCTUnwrap(client.airline(0).turn)
-                client.send(.plan(turn, [.buy]))
+                client.send(.plan(turn, [.pass]))
             }
             let result = try inviter.airline(1)
-            XCTAssertEqual(result.board.airlines[2].flights[4], 2)
+            XCTAssertEqual(result.board.airlines[2].flights[8], 1)
             XCTAssertEqual(try guests[1].airline(1).position, result.position)
             try publish("guest-settled", "yes")
             _ = try read("guest-finished")

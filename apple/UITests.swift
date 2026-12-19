@@ -40,6 +40,12 @@ final class UITests: XCTestCase {
                 app.launch()
             }
         #else
+            if name.contains("Checkout") {
+                try XCTSkipUnless(ProcessInfo.processInfo.environment["AEROBOARD_CHECKOUT"] == "1")
+            } else {
+                let guest = name.contains("Guest") || name.contains("FleetDuel")
+                app.launchEnvironment["AEROBOARD_TEST_ACCESS"] = guest ? "free" : "full"
+            }
             if isPad { XCUIDevice.shared.orientation = .portrait }
             app.launchEnvironment["AEROBOARD_SAVES"] = "Library/Caches/test-\(profileID)"
             app.launch()
@@ -161,6 +167,82 @@ final class UITests: XCTestCase {
         #else
             point.tap()
         #endif
+    }
+
+    #if os(iOS)
+        func testCheckout() throws {
+            defer { app.terminate() }
+            routeButton("Fleet Duel")
+            routeButton("Unlock both games")
+            let purchase = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'Buy once'")).firstMatch
+            guard purchase.waitForExistence(timeout: 12) else {
+                snapshot("No test product")
+                return XCTFail("Local StoreKit product not loaded")
+            }
+            XCTAssertTrue(purchase.identifier.contains("2.99"))
+            snapshot("Full game purchase")
+            purchase.choose()
+            XCTAssertTrue(app.buttons["Start playing"].waitForExistence(timeout: 18))
+            snapshot("Both games unlocked")
+            routeButton("Start playing")
+            XCTAssertTrue(app.buttons["Nearby"].waitForExistence(timeout: 4))
+            XCTAssertFalse(app.buttons["Unlock both games"].exists)
+            routeButton("AeroRoute")
+            XCTAssertTrue(app.buttons["Same device"].waitForExistence(timeout: 4))
+            app.terminate()
+            app.launch()
+            routeButton("AeroRoute")
+            XCTAssertTrue(app.buttons["Same device"].waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["Unlock both games"].exists)
+        }
+
+    #endif
+
+    func testGuestAccess() {
+        defer { app.terminate() }
+        func checkPrivacy() {
+            routeButton("Privacy policy")
+            XCTAssertTrue(element("AeroBoard privacy policy").waitForExistence(timeout: 5))
+            snapshot("Privacy policy")
+            routeButton("Close privacy")
+        }
+        XCTAssertTrue(app.buttons["Same device"].exists)
+        XCTAssertTrue(app.buttons["Nearby"].exists)
+        XCTAssertFalse(app.buttons["Unlock both games"].exists)
+        snapshot("Free Reversi")
+        routeButton("How to play")
+        checkPrivacy()
+        routeButton("Back")
+        for game in ["Fleet Duel", "AeroRoute"] {
+            routeButton(game)
+            #if os(macOS)
+                XCTAssertTrue(app.buttons["Nearby"].waitForExistence(timeout: 4))
+                XCTAssertEqual(app.buttons["Same device"].exists, game == "AeroRoute")
+                XCTAssertFalse(app.buttons["Unlock both games"].exists)
+                XCTAssertFalse(app.buttons["Join Nearby"].exists)
+                snapshot("Mac includes " + game)
+            #else
+                XCTAssertTrue(app.buttons["Join Nearby"].waitForExistence(timeout: 4))
+                XCTAssertFalse(app.buttons["Play AI"].exists)
+                XCTAssertFalse(app.buttons["Same device"].exists)
+                XCTAssertFalse(app.buttons["Nearby"].exists)
+                snapshot("Guest " + game)
+                routeButton("Unlock both games")
+                XCTAssertTrue(app.buttons["Restore purchases"].waitForExistence(timeout: 5))
+                snapshot("Upgrade " + game)
+                if game == "Fleet Duel" { checkPrivacy() }
+                routeButton("Close purchase")
+                routeButton("Join Nearby")
+                XCTAssertTrue(element("Waiting for invitation").waitForExistence(timeout: 10))
+                XCTAssertTrue(element("Nearby name").exists)
+                XCTAssertFalse(app.buttons["Invite"].exists)
+                snapshot("Join " + game)
+                routeButton("Back")
+            #endif
+        }
+        routeButton("Reversi")
+        XCTAssertTrue(app.buttons["Play AI"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Resume"].exists)
     }
 
     func testHomeSwitching() {
@@ -536,11 +618,17 @@ extension UITests {
             try await routeGroup(publish, read)
             return
         }
-        app.buttons["Nearby"].choose()
+        let guest = fleet && app.launchEnvironment["AEROBOARD_TEST_ACCESS"] == "free"
+        routeButton(guest ? "Join Nearby" : "Nearby")
         let own = element("Nearby name")
         XCTAssertTrue(own.waitForExistence(timeout: 10))
         let mac = try await read("mac")
-        XCTAssertTrue(app.buttons["Invite \(mac)"].waitForExistence(timeout: 15))
+        if guest {
+            XCTAssertTrue(element("Waiting for invitation").exists)
+            XCTAssertFalse(app.buttons["Invite \(mac)"].exists)
+        } else {
+            XCTAssertTrue(app.buttons["Invite \(mac)"].waitForExistence(timeout: 15))
+        }
         snapshot("Players")
         let name = own.displayedText
         XCTAssertFalse(name.isEmpty)
@@ -552,6 +640,14 @@ extension UITests {
         decline.choose()
         let second = try await read("mac-again")
         XCTAssertNotEqual(mac, second)
+        if guest {
+            // Swap the paid and guest roles after declining the first invitation.
+            app.terminate()
+            app.launchEnvironment["AEROBOARD_TEST_ACCESS"] = "full"
+            app.launch()
+            routeButton("Fleet Duel")
+            routeButton("Nearby")
+        }
         let invite = app.buttons["Invite \(second)"]
         XCTAssertTrue(invite.waitForExistence(timeout: 15))
         try publish("phone", own.displayedText)
@@ -781,7 +877,7 @@ extension UITests {
         // On iPad the window bounds can change while the old map is still
         // rotating. Check the actual layout before recording the new screen.
         let airport = app.buttons["Airport DPS"]
-        let lock = app.buttons["Lock plan"]
+        let lock = app.buttons["Send plane"]
         XCTAssertTrue(airport.waitForExistence(timeout: 6))
         XCTAssertTrue(lock.waitForExistence(timeout: 6))
         XCTAssertTrue(gameWindow.frame.contains(airport.frame))
@@ -807,68 +903,54 @@ extension UITests {
         snapshot("Route home")
         routeButton("Same device")
         routeButton("3 players")
-        XCTAssertTrue(app.buttons["Open route"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 6))
         snapshot("Route opening")
         let markets = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'Market '"))
         let airports = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'Airport '"))
         XCTAssertEqual(markets.count, 16)
         XCTAssertEqual(airports.count, 12)
         for id in [
-            "Airport PEK", "Airport DPS", "Open route", "Lock plan", "Route round", "Your airline", "Route estimate",
+            "Airport PEK", "Airport DPS", "Send plane", "Pass round", "Route round", "Your airline", "Route estimate",
+            "Route endings",
         ] {
             XCTAssertTrue(gameWindow.frame.contains(element(id).frame), "\(id) outside window")
         }
+        XCTAssertFalse(app.buttons["Buy plane"].exists)
+        XCTAssertFalse(app.buttons["Manage airline"].exists)
         XCTAssertTrue(element("Your airline").displayedText.contains("You · P1"))
-        XCTAssertTrue(element("Your airline").displayedText.contains("Singapore"))
+        XCTAssertTrue(element("Waiting passengers").displayedText.contains("91"))
         let estimate = element("Route estimate")
-        XCTAssertTrue(estimate.displayedText.contains("If opened"))
-        XCTAssertTrue(estimate.displayedText.contains("3 seats each"))
-        XCTAssertTrue(estimate.displayedText.contains("3 tickets at $2 earn $6"))
-        XCTAssertTrue(estimate.displayedText.contains("profit +$4"))
-        XCTAssertTrue(element("Chosen route").displayedText.contains("Bangkok"))
-        routeButton("Airport SIN")
-        snapshot("Route airport")
-        routeButton("Select SIN–BKK")
-        routeButton("Open route")
-        XCTAssertTrue(app.buttons["Add plane"].waitForExistence(timeout: 6))
-        snapshot("Route one plane")
-        XCTAssertFalse(estimate.displayedText.contains("If opened"))
-        XCTAssertTrue(estimate.displayedText.contains("profit +$4"))
-        XCTAssertTrue(element("Route tip").displayedText.contains("3 more"))
-        routeButton("Buy plane")
-        XCTAssertTrue(estimate.displayedText.contains("profit +$4"))
-        XCTAssertTrue(element("Route tip").displayedText.contains("next round"))
-        routeButton("Undo")
-        routeButton("Add plane")
-        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
-        snapshot("Route draft")
-        XCTAssertTrue(estimate.displayedText.contains("6 of 6"))
-        XCTAssertTrue(estimate.displayedText.contains("profit +$8"))
+        XCTAssertTrue(estimate.displayedText.contains("3 seats"))
+        XCTAssertTrue(estimate.displayedText.contains("$2 per ticket"))
+        XCTAssertTrue(estimate.displayedText.contains("Bangkok $3"))
+        XCTAssertTrue(estimate.displayedText.contains("+$3"))
+        routeButton("Market SHA–TYO")
+        XCTAssertTrue(estimate.displayedText.contains("Shanghai $5 + Tokyo $6"))
+        XCTAssertTrue(estimate.displayedText.contains("−$5"))
+        snapshot("Route airport costs")
         if supportsWideLayout {
             resizeAirline(true)
-            XCTAssertTrue(element("Draft orders").displayedText.contains("SIN–BKK"))
+            XCTAssertTrue(element("Chosen route").displayedText.contains("Tokyo"))
             snapshot("Route wide")
         }
-        #if os(macOS)
-            app.typeKey("z", modifierFlags: .command)
-        #else
-            routeButton("Undo")
-        #endif
-        XCTAssertTrue(app.buttons["Buy plane"].isEnabled)
-        XCTAssertTrue(estimate.displayedText.contains("profit +$4"))
-        routeButton("Market SIN–KUL")
-        XCTAssertTrue(element("Chosen route").displayedText.contains("Kuala Lumpur"))
-        routeButton("Open route")
+        routeButton("Airport HKG")
+        XCTAssertTrue(app.buttons["Select BKK–HKG"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Select PEK–ICN"].exists)
+        snapshot("Route airport")
+        routeButton("Select BKK–HKG")
+        XCTAssertTrue(element("Chosen route").displayedText.contains("Bangkok"))
         routeButton("How to play")
         XCTAssertTrue(app.staticTexts["First flight"].waitForExistence(timeout: 5))
         snapshot("Route guide")
         routeButton("Done")
-        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
-        routeButton("Lock plan")
+        #if os(macOS)
+            app.typeKey(.return, modifierFlags: .command)
+        #else
+            routeButton("Send plane")
+        #endif
         XCTAssertTrue(app.buttons["Start turn"].waitForExistence(timeout: 6))
-        XCTAssertFalse(element("Draft orders").exists)
         XCTAssertFalse(estimate.exists)
-        snapshot("Route pass")
+        snapshot("Route handoff")
         routeButton("Back")
         routeButton("Resume")
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'AeroRoute'")).firstMatch
@@ -879,60 +961,62 @@ extension UITests {
         XCTAssertTrue(element("Pass player").displayedText.contains("2"))
         routeButton("Start turn")
         XCTAssertTrue(element("Your airline").displayedText.contains("You · P2"))
-        XCTAssertTrue(element("Your airline").displayedText.contains("Beijing"))
-        routeButton("Open route")
-        routeButton("Buy plane")
-        routeButton("Lock plan")
+        XCTAssertTrue(element("Waiting passengers").displayedText.contains("91"))
+        routeButton("Market BKK–KUL")
+        routeButton("Send plane")
         routeButton("Start turn")
         XCTAssertTrue(element("Your airline").displayedText.contains("You · P3"))
-        routeButton("Lock plan")
-        routeButton("Lock anyway")
+        routeButton("Pass round")
         routeButton("Start turn")
-        XCTAssertTrue(element("Route round").displayedText.contains("2/15"))
+        XCTAssertTrue(element("Route round").displayedText.contains("Round 2"))
+        XCTAssertTrue(element("Waiting passengers").displayedText.contains("85"))
+        XCTAssertTrue(element("Chosen route").displayedText.contains("Bangkok"))
+        XCTAssertTrue(element("Route passengers").displayedText.contains("3/6"))
         routeButton("Standings")
-        XCTAssertTrue(element("Assets P3").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Score P3").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Score P1").displayedText.contains("BKK–HKG"))
+        XCTAssertTrue(element("Score P3").displayedText.contains("Pass"))
         snapshot("Route ledger")
         routeButton("Done")
-        routeButton("Manage airline")
-        snapshot("Route manage")
-        routeButton("Upgrade Singapore · $8")
-        XCTAssertTrue(element("Draft orders").displayedText.contains("Hub"))
         if supportsWideLayout { resizeAirline(false) }
-        XCTAssertTrue(element("Draft orders").displayedText.contains("Hub"))
-        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
-        snapshot("Route hub")
-        routeButton("Undo")
-        routeButton("All routes")
-        routeButton("Select SIN–BKK")
-        routeButton("Manage airline")
-        routeButton("Close SIN–BKK")
-        XCTAssertTrue(element("Draft orders").displayedText.contains("Close"))
-        routeButton("Undo")
-        routeButton("Add plane")
-        routeButton("Manage airline")
-        routeButton("Move to SIN–KUL")
-        XCTAssertTrue(element("Draft orders").displayedText.contains("Move to SIN–KUL"))
-        XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
-        // Keep the second plane on SIN–BKK and use the next round to
-        // check what happens when six people get offered nine seats.
-        routeButton("Undo")
-        routeButton("Buy plane")
-        routeButton("Lock plan")
+        XCTAssertTrue(estimate.displayedText.contains("+$6"))
+        routeButton("Send plane")
         for _ in 0..<2 {
             routeButton("Start turn")
-            routeButton("Lock plan")
-            routeButton("Lock anyway")
+            routeButton("Pass round")
         }
         routeButton("Start turn")
-        XCTAssertTrue(estimate.displayedText.contains("profit +$8"))
-        XCTAssertTrue(element("Route tip").displayedText.contains("lowers profit"))
-        routeButton("Add plane")
-        snapshot("Route empty seats")
-        XCTAssertTrue(estimate.displayedText.contains("6 of 9"))
-        XCTAssertTrue(estimate.displayedText.contains("profit +$6"))
-        XCTAssertTrue(element("Route tip").displayedText.contains("flying empty"))
-        routeButton("Undo")
-        XCTAssertTrue(estimate.displayedText.contains("profit +$8"))
+        routeButton("Market BKK–HKG")
+        XCTAssertFalse(app.buttons["Send plane"].isEnabled)
+        XCTAssertTrue(element("Route unavailable").displayedText.contains("already fly"))
+        routeButton("Pass round")
+        routeButton("Start turn")
+        routeButton("Market BKK–HKG")
+        XCTAssertTrue(estimate.displayedText.contains("+$4"))
+        XCTAssertTrue(estimate.displayedText.contains("P1 −$4"))
+        snapshot("Route competition")
+        routeButton("Send plane")
+        routeButton("Start turn")
+        routeButton("Market BKK–HKG")
+        XCTAssertFalse(app.buttons["Send plane"].isEnabled)
+        XCTAssertTrue(element("Route unavailable").displayedText.contains("BKK"))
+        snapshot("Route missing airport")
+        routeButton("Pass round")
+        for _ in 0..<3 {
+            routeButton("Start turn")
+            routeButton("Pass round")
+        }
+        XCTAssertTrue(element("Route result").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Route result").displayedText.contains("Shared victory"))
+        XCTAssertTrue(element("Route ending").displayedText.contains("Everyone passed"))
+        XCTAssertTrue(element("Route ending").displayedText.contains("82"))
+        snapshot("Route passed result")
+        routeButton("Rematch")
+        XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element("Waiting passengers").displayedText.contains("91"))
+        routeButton("All routes")
+        routeButton("Select PEK–ICN")
+        XCTAssertTrue(estimate.displayedText.contains("Beijing $5 + Seoul $4"))
         routeButton("Back")
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
         #if os(macOS)
@@ -968,53 +1052,27 @@ extension UITests {
         snapshot("Flight group")
         routeButton("Start with 4 players")
         let itinerary = [
-            "SIN–BKK", "SIN–KUL", "", "SIN–MNL", "SIN–MNL", "SIN–CGK", "SIN–CGK",
-            "MNL–DPS", "BKK–HKG", "BKK–HKG", "BKK–KUL", "TPE–HKG", "TPE–HKG", "SHA–TPE", "SHA–TPE",
+            "", "SIN–KUL", "SIN–MNL", "CGK–DPS", "TPE–HKG", "SHA–HKG", "SHA–TYO", "PEK–SHA", "PEK–ICN",
         ]
         for (round, line) in itinerary.enumerated() {
             if round == 2 {
                 _ = try await read("paused")
                 XCTAssertTrue(app.staticTexts["Reconnecting…"].waitForExistence(timeout: 8))
-                XCTAssertFalse(app.buttons["Lock plan"].exists)
+                XCTAssertFalse(app.buttons["Pass round"].exists)
                 snapshot("Flight reconnect")
                 try publish("resume", "yes")
             }
             _ = try await read("round-\(round)")
-            XCTAssertTrue(app.buttons["Lock plan"].waitForExistence(timeout: 15))
-            XCTAssertTrue(element("Route round").displayedText.contains("\(round + 1)/15"))
+            XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 15))
+            XCTAssertTrue(element("Route round").displayedText.contains("Round \(round + 1)"))
             if round == 0 {
                 snapshot("Flight opening")
                 XCTAssertTrue(element("Your airline").displayedText.contains("You · P1"))
-                routeButton("Open route")
-                routeButton("Add plane")
-            } else if round == 2 {
-                routeButton("Manage airline")
-                routeButton("Upgrade Singapore · $8")
-            } else {
-                if round == 3, supportsWideLayout {
-                    resizeAirline(false)
-                    snapshot("Flight narrow")
-                }
-                if round == 5, supportsWideLayout { resizeAirline(true) }
-                routeButton("Market \(line)")
-                let increase = [4, 6, 9, 12, 14].contains(round)
-                routeButton(increase ? "Add plane" : "Open route")
-                if round == 14 {
-                    XCTAssertTrue(element("Route tip").displayedText.contains("ends worth $3"))
-                    snapshot("Flight last purchase preview")
-                }
-                routeButton("Buy plane")
-                if round == 14 {
-                    XCTAssertTrue(element("Route tip").displayedText.contains("Undo to save $2"))
-                    snapshot("Flight last purchase")
-                }
-                if round == 11 { snapshot("Flight network") }
-            }
-            XCTAssertFalse(app.buttons["Buy plane"].isEnabled)
-            routeButton("Lock plan")
-            if round == 0 {
+                routeButton("Pass round")
                 XCTAssertTrue(element("Locked plan").waitForExistence(timeout: 8))
-                XCTAssertTrue(element("Route estimate").displayedText.contains("profit +$8"))
+                XCTAssertTrue(element("Locked plan").displayedText.contains("You passed"))
+                XCTAssertFalse(element("Route estimate").exists)
+                XCTAssertTrue(element("Route decision").displayedText.contains("everyone passes"))
                 snapshot("Flight locked")
                 _ = try await read("sealed")
                 app.terminate()
@@ -1023,17 +1081,28 @@ extension UITests {
                 routeButton("Resume")
                 let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'AeroRoute'")).firstMatch
                 XCTAssertTrue(first.waitForExistence(timeout: 8))
-                XCTAssertTrue(first.label.contains("You · P1 SIN"))
-                XCTAssertTrue(first.label.contains("Your assets $29"))
+                XCTAssertTrue(first.label.contains("You · P1"))
+                XCTAssertTrue(first.label.contains("Your score $0"))
                 snapshot("Flight saved")
                 first.choose()
                 _ = try await read("rejoined")
                 XCTAssertTrue(element("Locked plan").waitForExistence(timeout: 8))
                 XCTAssertTrue(element("Your airline").displayedText.contains("You · P1"))
-                XCTAssertFalse(app.buttons["Lock plan"].exists)
-                XCTAssertTrue(element("Route estimate").displayedText.contains("profit +$8"))
+                XCTAssertFalse(app.buttons["Pass round"].exists)
+                XCTAssertTrue(element("Locked plan").displayedText.contains("You passed"))
+                XCTAssertFalse(element("Route estimate").exists)
                 snapshot("Flight restored")
                 try publish("locked", "yes")
+            } else {
+                if round == 3, supportsWideLayout {
+                    resizeAirline(false)
+                    snapshot("Flight narrow")
+                }
+                if round == 5, supportsWideLayout { resizeAirline(true) }
+                routeButton("Market \(line)")
+                XCTAssertTrue(app.buttons["Send plane"].isEnabled)
+                if round == 8 { snapshot("Flight network") }
+                routeButton("Send plane")
             }
         }
         XCTAssertTrue(element("Route result").waitForExistence(timeout: 15))
@@ -1042,26 +1111,37 @@ extension UITests {
         let result = element("Your result")
         XCTAssertTrue(gameWindow.frame.contains(result.frame))
         XCTAssertTrue(result.displayedText.contains("You · P1"))
-        XCTAssertTrue(result.displayedText.contains("Singapore"))
+        XCTAssertTrue(element("Route ending").displayedText.contains("All passengers seated"))
         XCTAssertTrue(result.displayedText.contains("4th place"))
         for seat in 1...4 {
-            let id = (supportsWideLayout ? "Assets P" : "Rank P") + String(seat)
+            let id = (supportsWideLayout ? "Score P" : "Rank P") + String(seat)
             XCTAssertTrue(gameWindow.frame.contains(element(id).frame), "\(id) outside final standings")
         }
         try publish("complete", "yes")
         let digest = try await read("digest")
         XCTAssertTrue(element("Route digest").displayedText.contains(digest))
         routeButton("Rematch")
-        XCTAssertTrue(app.buttons["Open route"].waitForExistence(timeout: 15))
-        XCTAssertTrue(element("Chosen route").displayedText.contains("Beijing"))
+        XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 15))
+        XCTAssertTrue(element("Chosen route").displayedText.contains("Hong Kong"))
         XCTAssertTrue(element("Your airline").displayedText.contains("You · P1"))
-        XCTAssertTrue(element("Your airline").displayedText.contains("Beijing"))
+        XCTAssertTrue(element("Waiting passengers").displayedText.contains("91"))
         snapshot("Flight rematch")
         routeButton("Back")
         try publish("leave", "yes")
-        routeButton("Nearby")
-        let leader = try await read("leader")
-        XCTAssertTrue(app.buttons["Invite \(leader)"].waitForExistence(timeout: 15))
+        #if os(iOS)
+            app.terminate()
+            app.launchEnvironment["AEROBOARD_TEST_ACCESS"] = "free"
+            app.launch()
+            routeButton("AeroRoute")
+            routeButton("Join Nearby")
+            let leader = try await read("leader")
+            XCTAssertTrue(element("Waiting for invitation").waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["Invite \(leader)"].exists)
+        #else
+            routeButton("Nearby")
+            let leader = try await read("leader")
+            XCTAssertTrue(app.buttons["Invite \(leader)"].waitForExistence(timeout: 15))
+        #endif
         try publish("guest", element("Nearby name").displayedText)
         let code = try await read("invitation")
         let received = element("Pairing code")
@@ -1074,14 +1154,13 @@ extension UITests {
         XCTAssertFalse(app.buttons["Start with 3 players"].exists)
         snapshot("Flight guest")
         try publish("seated", "yes")
-        routeButton("Open route", timeout: 15)
+        XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 15))
         XCTAssertTrue(element("Chosen route").displayedText.contains("Hong Kong"))
         XCTAssertTrue(element("Your airline").displayedText.contains("You · P3"))
-        routeButton("Add plane")
-        routeButton("Lock plan")
+        routeButton("Send plane")
         _ = try await read("guest-settled")
-        XCTAssertTrue(app.buttons["Add plane"].waitForExistence(timeout: 12))
-        XCTAssertTrue(element("Route round").displayedText.contains("2/15"))
+        XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 12))
+        XCTAssertTrue(element("Route round").displayedText.contains("Round 2"))
         snapshot("Flight guest map")
         try publish("guest-finished", "yes")
         _ = try await read("closed")

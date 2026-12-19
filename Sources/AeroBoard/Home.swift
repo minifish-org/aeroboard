@@ -115,9 +115,13 @@ struct Home: View {
         VStack(spacing: spacing) {
             if !game.screen.note.isEmpty { Notice(text: game.screen.note) }
             let route = game.selected == .route
+            let guest = !game.screen.access.canStart(game.selected)
             homeButton(
-                "Nearby", route ? "person.3.fill" : "person.2.fill",
-                subtitle: route ? "2–4 players · One device each" : "Two players · Two devices", primary: true
+                guest ? "Join Nearby" : "Nearby", route ? "person.3.fill" : "person.2.fill",
+                subtitle: guest
+                    ? "Free with a friend’s invitation"
+                    : route ? "2–4 players · One device each" : "Two players · Two devices",
+                primary: true
             ) {
                 switch game.selected {
                 case .route: game.send(.aeroRoute)
@@ -128,7 +132,16 @@ struct Home: View {
             if !game.screen.games.isEmpty {
                 homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
             }
-            if route {
+            if guest {
+                #if os(iOS)
+                    homeButton(
+                        "Unlock both games", "lock.open",
+                        subtitle: route ? "Invite friends or share one device" : "Invite friends · One-time purchase"
+                    ) {
+                        game.showUnlock = true
+                    }
+                #endif
+            } else if route {
                 homeButton("Same device", "arrow.triangle.2.circlepath", subtitle: "2–4 players · Pass and play") {
                     choosePlayers = true
                 }
@@ -202,7 +215,7 @@ struct Home: View {
                     Text(route ? "Build an airline" : "Hide three ships").font(.label(21))
                     Text(
                         route
-                            ? "Connect 12 cities across Asia. Compete for passengers and finish 15 rounds with the most assets."
+                            ? "Send one plane or pass. Win with the most ticket money after airport fees."
                             : "Take turns firing. Follow the ripples to find and sink the other fleet."
                     )
                     .font(.system(size: 15)).foregroundStyle(Color.mutedInk)
@@ -283,7 +296,7 @@ struct Home: View {
     }
 }
 
-private struct Cover: View {
+struct Cover: View {
     let kind: GameKind
     // The illustration is a standalone bundle resource on both platforms.
     // Load it off the main actor once, even when returning from several games.
@@ -469,6 +482,7 @@ struct RulesPage: View {
                 .padding(.horizontal, 5)
             }
             .scrollBounceBehavior(.basedOnSize)
+            PrivacyButton()
         }
         .padding(16)
         .frame(maxWidth: 520)

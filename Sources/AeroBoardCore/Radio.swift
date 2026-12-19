@@ -170,7 +170,12 @@ final class Radio: @unchecked Sendable {
 
     private func add(_ connection: NWConnection, to peer: Peer?) {
         let id = UUID()
-        links[id] = Link(connection, to: peer)
+        let pendingLink = Link(connection, to: peer)
+        switch me.scope {
+        case .route, .resumeRoute: pendingLink.frames = Frames(routeGroup: true)
+        default: break
+        }
+        links[id] = pendingLink
         if peer != nil { selected = id }
         connection.stateUpdateHandler = { [weak self] state in
             guard let self, let link = self.links[id] else { return }

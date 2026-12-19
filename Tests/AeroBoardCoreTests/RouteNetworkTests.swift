@@ -61,8 +61,32 @@ final class RouteNetworkTests: XCTestCase {
     func testThreeAirlines() throws { try play(3) }
     func testFourAirlines() throws { try play(4) }
 
+    func testOnlyOwnerCanInviteAndStartGroup() throws {
+        let host = try Client()
+        let guest = try Client()
+        defer {
+            host.close()
+            guest.close()
+        }
+        host.send(.aeroRoute)
+        guest.send(.aeroRoute)
+        let name = try XCTUnwrap(guest.route("Discoverable") { $0.nearby?.name != nil }.nearby?.name)
+        host.send(.invite(try host.routeToken(name)))
+        host.updateAccess(.full)
+        let ready = try host.wait("Unlocked while browsing") { $0.access == .full }
+        XCTAssertEqual(ready.route?.nearby?.state, .browsing)
+        try host.inviteRoute(guest, count: 2)
+        let roster = try XCTUnwrap(host.route("Two players") { $0.canStart }.roster)
+        host.updateAccess(.free)
+        host.send(.depart(roster))
+        host.updateAccess(.full)
+        _ = try host.wait("Old lobby withdrawn") { $0.access == .full && $0.route == nil }
+        XCTAssertTrue(try host.store.list().games.isEmpty)
+        XCTAssertTrue(try guest.store.list().games.isEmpty)
+    }
+
     private func play(_ count: Int) throws {
-        var clients = try (0..<count).map { _ in try Client() }
+        var clients = try (0..<count).map { try Client(access: $0 == 0 ? .full : .free) }
         defer { for client in clients { client.close() } }
         for client in clients { client.send(.aeroRoute) }
         for i in 1..<count {
@@ -81,7 +105,8 @@ final class RouteNetworkTests: XCTestCase {
         let id = first.position.id
         var sampler = RouteSampler(seed: UInt64(count))
         var expected = first.board
-        for round in 0..<15 {
+        while !expected.finished {
+            let round = expected.completed
             let plans = try clients.indices.map { try sampler.plan(in: expected, seat: $0) }
             var previous: Stamp?
             let tables = try clients.map { try $0.airline(round) }
@@ -92,14 +117,14 @@ final class RouteNetworkTests: XCTestCase {
                 previous = table.position
                 let turn = try XCTUnwrap(table.turn)
                 clients[i].send(.plan(turn, plans[i]))
-                clients[i].send(.plan(turn, []))
+                clients[i].send(.plan(turn, [.pass]))
                 if i == 0 && round == 1 && count >= 3 {
                     let last = count - 1
                     _ = try clients[last].route("First commitment stored") { $0.table?.locked[0] == true }
                     clients[last].send(.suspend(true))
                     _ = try clients[last].route("Suspended guest") { $0.nearby?.state == .paused }
                     _ = try clients[1].route("Everyone pauses") { $0.waiting == [last] }
-                    clients[1].send(.plan(try XCTUnwrap(tables[1].turn), []))
+                    clients[1].send(.plan(try XCTUnwrap(tables[1].turn), [.pass]))
                     clients[last].send(.suspend(false))
                     for client in clients {
                         XCTAssertTrue(try client.airline(round).locked[0])
@@ -110,7 +135,7 @@ final class RouteNetworkTests: XCTestCase {
                     let store = clients[0].store
                     clients[0].close(keepFiles: true)
                     _ = try clients[1].route("Inviter left") { $0.nearby?.state == .reconnecting }
-                    clients[0] = try Client(using: store)
+                    clients[0] = try Client(using: store, access: .full)
                     let saved = try clients[0].wait("Recover signed game") { $0.games.count == 1 }
                     XCTAssertEqual(saved.games[0].kind, .route)
                     XCTAssertTrue(saved.games[0].isNearby)
@@ -124,7 +149,7 @@ final class RouteNetworkTests: XCTestCase {
             }
             try expected.settle(plans)
         }
-        let final = try clients.map { try $0.airline(15) }
+        let final = try clients.map { try $0.airline(expected.completed) }
         for (index, table) in final.enumerated() {
             XCTAssertTrue(table.finished)
             XCTAssertEqual(table.position, final[0].position)
@@ -133,25 +158,94 @@ final class RouteNetworkTests: XCTestCase {
             XCTAssertTrue(record.summary.finished)
             XCTAssertFalse(record.pending)
         }
-        print("AeroRoute \(count) players, 15 rounds, \(final[0].digest), assets \(expected.airlines.map(\.assets))")
+        print("AeroRoute \(count) players, \(expected.completed) rounds, \(final[0].digest), scores \(expected.scores)")
         clients[1].send(.rematch)
         _ = try clients[0].route("A player offered a rematch") { $0.votes == [1] }
         clients[0].send(.declineRematch)
         _ = try clients[1].route("Rematch declined") { $0.votes.isEmpty }
         for client in clients { client.send(.rematch) }
+        let rematch = try clients.map { try $0.airline(0) }
         for (index, client) in clients.enumerated() {
-            let fresh = try client.airline(0)
+            let fresh = rematch[index]
             XCTAssertNotEqual(fresh.position.id, id)
-            XCTAssertEqual(fresh.board.airlines[index].home, first.board.airlines[(index + 1) % count].home)
+            XCTAssertEqual(fresh.position, rematch[0].position)
+            XCTAssertEqual(fresh.board.airlines[index].home, .hkg)
             XCTAssertEqual(try client.store.list().games.count, 2)
+            if index < count - 1 { client.send(.plan(try XCTUnwrap(fresh.turn), [.pass])) }
+        }
+        // No answer from the final airline is different from an explicit pass.
+        let last = clients[count - 1]
+        let waiting = try last.route("All other choices sealed") {
+            $0.table?.locked == Array(repeating: true, count: count - 1) + [false]
+        }
+        XCTAssertEqual(waiting.table?.board.completed, 0)
+        XCTAssertNil(waiting.table?.board.end)
+        last.send(.plan(try XCTUnwrap(waiting.table?.turn), [.pass]))
+        let ended = try clients.map { try $0.airline(1) }
+        for (index, table) in ended.enumerated() {
+            XCTAssertTrue(table.finished)
+            XCTAssertEqual(table.position, ended[0].position)
+            XCTAssertEqual(table.board.end, .allPassed)
+            XCTAssertEqual(table.board.waiting, 91)
+            XCTAssertEqual(table.board.winners, Array(clients.indices))
+            let record = try clients[index].store.loadRecord(table.position.id)
+            XCTAssertTrue(record.summary.finished)
+            XCTAssertFalse(record.pending)
         }
     }
 }
 
 extension RouteNetworkTests {
+    func testResumeClassicGroupThenRematchWithCurrentRules() throws {
+        let keys = [SigningKey(), SigningKey()]
+        let classic = RouteSetup(rules: 1, count: 2, rotation: 1, pins: keys.map(\.pin))
+        var a = try RouteMatch(classic, key: keys[0])
+        var b = try RouteMatch(classic, key: keys[1])
+        for _ in 0..<14 {
+            try a.submit([], for: XCTUnwrap(a.turn))
+            try b.submit([], for: XCTUnwrap(b.turn))
+            try a.merge(b.history)
+            try b.merge(a.history)
+            try a.merge(b.history)
+        }
+        try a.submit([.open(0)], for: XCTUnwrap(a.turn))
+        let stores = try [temporaryStore(), temporaryStore()]
+        defer { for store in stores { try? FileManager.default.removeItem(at: store.directory) } }
+        try stores[0].create(.route(a))
+        try stores[1].create(.route(b))
+        let clients = try stores.map { try Client(using: $0) }
+        defer { for client in clients { client.close(keepFiles: true) } }
+        for client in clients {
+            let home = try client.wait("Classic in library") { $0.games.count == 1 }
+            XCTAssertTrue(home.games[0].title.contains("Classic"))
+            client.send(.resume(classic.id.hex))
+        }
+        let tables = try clients.map { try $0.airline(14) }
+        XCTAssertEqual(tables[0].lockedOrders, [.open(0)])
+        XCTAssertNil(tables[1].lockedOrders)
+        XCTAssertTrue(tables.allSatisfy { $0.board.classic && $0.locked == [true, false] })
+        clients[1].send(.plan(try XCTUnwrap(tables[1].turn), [.open(9)]))
+        let results = try clients.map { try $0.airline(15) }
+        XCTAssertEqual(results[0].position, results[1].position)
+        XCTAssertTrue(results.allSatisfy { $0.finished && $0.board.end == .classic })
+        for client in clients { client.send(.rematch) }
+        let fresh = try clients.map { try $0.airline(0) }
+        XCTAssertEqual(fresh[0].position, fresh[1].position)
+        for (i, table) in fresh.enumerated() {
+            XCTAssertNotEqual(table.position.id, classic.id)
+            XCTAssertEqual(table.board, try RouteBoard(count: 2))
+            XCTAssertEqual(table.seat, i)
+            guard case .route(let next) = try stores[i].loadRecord(table.position.id) else { return XCTFail() }
+            XCTAssertEqual(next.setup.pins, classic.pins)
+            XCTAssertEqual(next.setup.rules, RouteBoard.currentRules)
+            XCTAssertEqual(next.setup.rotation, 0)
+            XCTAssertTrue(try stores[i].loadRecord(classic.id).summary.finished)
+        }
+    }
+
     func testCrossedInvitesOneGroupAfterConsent() throws {
-        let a = try Client()
-        let b = try Client()
+        let a = try Client(access: .full)
+        let b = try Client(access: .full)
         defer {
             a.close()
             b.close()
@@ -178,7 +272,7 @@ extension RouteNetworkTests {
     }
 
     func testGuestLeavesFullLobbyThenRejoinsInNewSeat() throws {
-        let group = try (0..<4).map { _ in try Client() }
+        let group = try (0..<4).map { try Client(access: $0 == 0 ? .full : .free) }
         defer { for client in group { client.close() } }
         let inviter = group[0]
         for client in group { client.send(.aeroRoute) }
@@ -207,7 +301,7 @@ extension RouteNetworkTests {
     }
 
     func testAllFourQuitMidPlanThenResumeInReverseOrder() throws {
-        let group = try (0..<4).map { _ in try Client() }
+        let group = try (0..<4).map { try Client(access: $0 == 0 ? .full : .free) }
         defer { for client in group { client.close() } }
         for client in group { client.send(.aeroRoute) }
         for i in 1..<4 { try group[0].inviteRoute(group[i], count: i + 1) }
@@ -215,7 +309,7 @@ extension RouteNetworkTests {
         group[0].send(.depart(try XCTUnwrap(full.roster)))
         let tables = try group.map { try $0.airline(0) }
         for i in [1, 3] {
-            group[i].send(.plan(try XCTUnwrap(tables[i].turn), [.buy]))
+            group[i].send(.plan(try XCTUnwrap(tables[i].turn), [.fly(8)]))
         }
         for client in group {
             _ = try client.route("Two plans replicated") { $0.table?.locked == [false, true, false, true] }
@@ -226,7 +320,7 @@ extension RouteNetworkTests {
             _ = try client.wait("All radios stopped") { $0.route == nil && $0.games.first?.id == id }
             client.close(keepFiles: true)
         }
-        let reopened = try group.map { try Client(using: $0.store) }
+        let reopened = try group.enumerated().map { try Client(using: $1.store, access: $0 == 0 ? .full : .free) }
         defer { for client in reopened { client.close(keepFiles: true) } }
         for client in reopened.reversed() { client.send(.resume(id)) }
         for (i, client) in reopened.enumerated() {
@@ -237,10 +331,10 @@ extension RouteNetworkTests {
             XCTAssertEqual(restored.turn == nil, i == 1 || i == 3)
         }
         for i in [2, 0] {
-            reopened[i].send(.plan(try XCTUnwrap(tables[i].turn), []))
+            reopened[i].send(.plan(try XCTUnwrap(tables[i].turn), [.pass]))
         }
         let next = try reopened.map { try $0.airline(1) }
         XCTAssertTrue(next.allSatisfy { $0.position == next[0].position })
-        XCTAssertEqual(next[0].board.airlines.map(\.cash), [20, 15, 20, 15])
+        XCTAssertEqual(next[0].board.scores.map(\.units), [0, 180, 0, 180])
     }
 }

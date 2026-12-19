@@ -18,6 +18,14 @@ The lineup is limited to three games. Keep **Reversi** and **Fleet Duel** (海�
 
 AeroRoute is the original airline strategy game in AeroBoard. Keep it separate from the product name. Use `docs/AeroRoute.pdf` as visual inspiration and a design reference. See `docs/aeroroute.md` for playable rules. The PDF records early concepts. The three-game lineup here supersedes its list. Keep other games, generic plugin systems, groups larger than four and non-Apple backends out of scope.
 
+## Access and distribution
+
+- All three games are permanently free on Mac. Compile StoreKit and purchase UI for iOS and iPadOS only. Keep Reversi free in every mode.
+- On iPhone and iPad one non-consumable (`org.minifish.aeroboard.full`) unlocks sending Fleet Duel and AeroRoute invitations and starting same-device AeroRoute. Show the App Store’s localized price. Provide Restore purchases. Never store a permanent boolean or grant access from an unverified transaction.
+- One Mac or one unlocked mobile device can invite the whole table. A free guest can accept, play, resume, reconnect and vote on a rematch with the same group. Never send receipts, Apple Account data or an unlock across Nearby. Enforce access in the engine as well as the controls. Preserve old saves.
+- Keep the catalog in the Purchases test scheme and isolated test bundle. Release archives must contain no test catalog, role switch, test transactions or signing material from a developer’s machine. Keep the privacy policy accessible offline. See [release checks](docs/release.md).
+- The code is Apache-2.0. Keep the [artwork and name exclusions](RIGHTS.md) and original Git history intact.
+
 ## Engineering boundaries
 
 - Use Swift 6 throughout the product and tests. Target iOS 17+, iPadOS 17+ and macOS 14+. Keep the native SwiftUI views in `Sources/AeroBoard` and the game, search, persistence and networking in `Sources/AeroBoardCore`. Keep scripts limited to building, signing, launching and running tests.
@@ -73,10 +81,13 @@ AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests
 scripts/apple.sh mac
 scripts/apple.sh sim
 scripts/apple.sh device
+scripts/test-mac.sh access
 scripts/test-mac.sh home
 scripts/test-mac.sh fleet
 scripts/test-mac.sh route-local
 scripts/test-mac.sh route
+scripts/test-ios.sh access
+scripts/test-ios.sh checkout
 scripts/test-ios.sh home
 scripts/test-ios.sh fleet
 scripts/test-ios.sh route-local
@@ -94,7 +105,8 @@ scripts/test-ios.sh route
 
 ## AeroRoute
 
-- Keep the 12 cities and 16 links from the concept map. Use the starting offices for each group size and the deterministic settlement, rounding, transfers and asset valuation in `docs/aeroroute.md`. Run equal-policy simulations when changing the economics. Defer seasonal events, multiple aircraft types and financing.
-- Two to four airlines plan simultaneously for 15 rounds, with two action points each. Start with $20 and three planes per player. Same device uses a handoff screen and no radio. Nearby uses one verified connection per invited player, a fixed roster and local replay on every device.
-- Persist each signed commitment before sending. Reveal plans only when all commitments are present. Never let a relay supply an authoritative board, change another player's order or replace a missing player. Pause the group on interruption and restore verified history. Preserve the previous result on unanimous rematch and rotate the starting cities.
+- Keep the 12 cities and 16 links in `docs/aeroroute.md`. Rules 2 starts everyone at Hong Kong. Two to four human airlines privately send one plane or explicitly pass per round. Never bank planes or infer a pass from silence. Same device uses a handoff screen and no radio. Nearby uses one verified connection per invited player, a fixed roster and local replay on every device.
+- Validate every choice on the same settled map. With waiting passengers either endpoint can be built, including both on one flight. Charge each company once per new airport. On a full route allow only a first entry by an airline already at both endpoints. Share the current direct fares in proportion to planes, then subtract airport fees once. Keep exact shares and round only for display. End after resolving all choices when everyone passes or nobody is waiting.
+- Start new games and unanimous rematches under rules 2. Keep rules 1 only to resume and verify existing games. Preserve the previous result and player numbers on rematch. Never mix different rules in a history. Keep the map, forecast and scoring consistent. Run equal-policy simulations when changing the economics.
+- Persist each signed commitment before sending. Reveal plans only when all commitments are present. Never let a relay supply an authoritative board, change another player's order or replace a missing player. Pause the group on interruption and restore verified history. Test both endings, rejoining after a pass, exact shares, simultaneous competition, long histories and classic saves.
 - Test all group sizes, duplicate and conflicting messages, invalid or premature reveals, link loss, inviter restart, end-of-game agreement and rematch. Test the app against three independent clients. Record physical three- and four-device checks separately from simulator or same-Mac evidence.

@@ -14,6 +14,24 @@ if [[ -z "${SIM_ID:-}" || "$SIM_ID" == booted ]]; then
     fi
 fi
 export SIM_ID
+if [[ "${1:-}" == purchase || "${1:-}" == checkout ]]; then
+    # Only the app host can see the app's StoreKit transaction history.
+    # Run the local catalog tests, then optionally tap through a purchase
+    # from SwiftUI and refund that very transaction in the same test host.
+    store_options=(-quiet -jobs 2 -project AeroBoard.xcodeproj -scheme Purchases
+        -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath .build/apple/PurchaseTests
+        -parallel-testing-enabled NO -collect-test-diagnostics never
+        'AEROBOARD_TEST_HOST=$(BUILT_PRODUCTS_DIR)/AeroBoard.app/AeroBoard'
+        AEROBOARD_APP_ID=org.minifish.aeroboard.testing)
+    suite=AeroBoardCoreTests/GameStoreTests
+    xcodebuild "${store_options[@]}" -only-testing:"$suite" -skip-testing:"$suite/testRefundFromUI" test
+    if [[ "$1" == checkout ]]; then
+        export TEST_RUNNER_AEROBOARD_CHECKOUT=1
+        "$0" checkout-ui
+        xcodebuild "${store_options[@]}" -only-testing:"$suite/testRefundFromUI" test-without-building
+    fi
+    exit
+fi
 AEROBOARD_TESTING=1 PROFILE=debug scripts/apple.sh sim
 options=(-jobs 2 -project AeroBoard.xcodeproj -scheme UITests
     -destination "platform=iOS Simulator,id=$SIM_ID" -parallel-testing-enabled NO
@@ -29,7 +47,11 @@ if [[ -n "$peer_test" ]]; then swift build -j 2 --build-tests; fi
 
 xcrun simctl bootstatus "$SIM_ID" -b
 xcrun simctl install "$SIM_ID" .build/apple/ui/sim/debug/AeroBoard.app
-if [[ "${1:-}" == home ]]; then
+if [[ "${1:-}" == access ]]; then
+    xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testGuestAccess
+elif [[ "${1:-}" == checkout-ui ]]; then
+    xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testCheckout
+elif [[ "${1:-}" == home ]]; then
     xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testHomeSwitching
 elif [[ "${1:-}" == route-local ]]; then
     xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testRouteLocal

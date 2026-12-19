@@ -68,7 +68,7 @@ xcodebuild "${options[@]}" -project AeroBoard.xcodeproj -scheme AeroBoard \
     -derivedDataPath "$root/DerivedData-$platform" "CONFIGURATION_BUILD_DIR=$out" \
     "PRODUCT_BUNDLE_IDENTIFIER=$bundle" build
 if [[ "$platform" == mac && -n "${MAC_SIGN_IDENTITY:-}" ]]; then
-    codesign --force --timestamp=none --options runtime --sign "$MAC_SIGN_IDENTITY" "$app"
+    codesign --force --timestamp=none --options runtime --preserve-metadata=entitlements --sign "$MAC_SIGN_IDENTITY" "$app"
 elif [[ "$local_sign" == true ]]; then
     # Xcode-managed development profiles cannot be selected under Manual signing.
     # Use the supplied local identity without contacting the developer portal.

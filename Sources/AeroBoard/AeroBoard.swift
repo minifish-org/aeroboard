@@ -33,9 +33,18 @@ private struct Root: View {
         .preferredColorScheme(.light)
         .foregroundStyle(Color.ink)
         .tint(.pine)
+        #if os(iOS)
+            .sheet(isPresented: $game.showUnlock) { UnlockSheet(shop: game.shop) }
+            .task { await game.observePurchases() }
+        #endif
         .onChange(of: phase) { _, phase in
             if phase == .background { game.send(.suspend(true)) }
-            if phase == .active { game.send(.suspend(false)) }
+            if phase == .active {
+                game.send(.suspend(false))
+                #if os(iOS)
+                    Task { await game.refreshPurchases() }
+                #endif
+            }
         }
     }
 

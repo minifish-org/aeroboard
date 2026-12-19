@@ -5,6 +5,16 @@ enum GameKind: String, Sendable {
     case route = "AeroRoute"
 }
 
+/// The purchase covers starting new tables. An invitation admits the guest
+/// to that group only. No purchase state goes into a save or a peer message.
+enum GameAccess: Sendable {
+    case free, full
+
+    func canStart(_ game: GameKind) -> Bool {
+        game == .reversi || self == .full
+    }
+}
+
 enum GameRecord: Equatable, Sendable {
     case reversi(Match)
     case fleet(FleetMatch)

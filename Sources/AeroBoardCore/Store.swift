@@ -9,6 +9,8 @@ struct Library: Sendable {
 struct Store: Sendable {
     let directory: URL
     private static let limit = 64 * 1024
+    // Sorted JSON on disk also escapes slashes in base64 signatures and salts.
+    private static let routeLimit = 160 * 1024
 
     private struct Header: Decodable { let format: Int }
 
@@ -37,7 +39,7 @@ struct Store: Sendable {
         guard id.count == 16 else { throw GameError.damaged }
         let handle = try FileHandle(forReadingFrom: url(id))
         defer { try? handle.close() }
-        guard let raw = try handle.read(upToCount: Self.limit + 1), raw.count <= Self.limit,
+        guard let raw = try handle.read(upToCount: Self.routeLimit + 1), raw.count <= Self.routeLimit,
             let header = try? JSONDecoder().decode(Header.self, from: raw)
         else { throw GameError.damaged }
         if header.format == 4 {
@@ -47,6 +49,7 @@ struct Store: Sendable {
             else { throw GameError.damaged }
             return .route(try RouteMatch(restoring: file.data))
         }
+        guard raw.count <= Self.limit else { throw GameError.damaged }
         if header.format == 3 {
             guard let file = try? JSONDecoder().decode(File<FleetMatch>.self, from: raw),
                 file.data.setup.id == id, try encoder.encode(file) == raw,
@@ -150,7 +153,7 @@ struct Store: Sendable {
             try match.validate()
             raw = try encode(match, format: 3)
         }
-        guard raw.count <= Self.limit else { throw GameError.damaged }
+        guard raw.count <= (record.kind == .route ? Self.routeLimit : Self.limit) else { throw GameError.damaged }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let lock = open(directory.appending(path: ".writer").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }

@@ -1,0 +1,31 @@
+{
+  "identifier" : "085E8768",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "7582911732",
+      "localizations" : [
+        {
+          "description" : "Host Fleet Duel and AeroRoute. Friends join for free.",
+          "displayName" : "AeroBoard Full Game",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "org.minifish.aeroboard.full",
+      "referenceName" : "Full Game",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

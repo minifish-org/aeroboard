@@ -65,19 +65,20 @@ struct SavedGame: Identifiable, Sendable {
         isNearby = record.key != nil
         switch record {
         case .route(let game):
-            title = "AeroRoute · \(game.setup.count) players"
+            let classic = game.board.classic
+            title = "AeroRoute\(classic ? " Classic" : "") · \(game.setup.count) players"
             sequence = game.board.completed
-            let status = finished ? "Final" : "Round \(min(sequence + 1, RouteBoard.rounds))"
+            let status = finished ? "Final" : game.board.finished ? "Confirming" : "Round \(sequence + 1)"
+            let unit = classic ? "assets" : "score"
             if let seat = game.seat {
                 let me = game.board.airlines[seat]
-                detail = "\(status) · Nearby · You · P\(seat + 1) \(me.home.code)"
-                score = "$\(me.assets)"
-                scoreLabel = "Your assets $\(me.assets)"
+                detail = "\(status) · Nearby · You · P\(seat + 1)" + (classic ? " \(me.home.code)" : "")
+                score = game.board.scores[seat].description
+                scoreLabel = "Your \(unit) \(score)"
             } else {
                 detail = "\(status) · Same device"
-                let top = game.board.airlines.map(\.assets).max() ?? 0
-                score = "$\(top)"
-                scoreLabel = "Top assets $\(top)"
+                score = (game.board.scores.max() ?? .zero).description
+                scoreLabel = "Top \(unit) \(score)"
             }
         case .fleet(let game):
             title = kind.rawValue
@@ -117,6 +118,7 @@ struct Screen: Sendable {
     let games: [SavedGame]
     let damaged: Int
     let note: String
+    var access: GameAccess = .free
     var kind: GameKind = .reversi
     var fleet: FleetTable?
     var route: RouteScreen?

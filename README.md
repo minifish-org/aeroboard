@@ -1,26 +1,37 @@
 # AeroBoard
 
-Play **AeroRoute** with two to four people, or **Reversi** and **Fleet Duel** with two, on iPhone, iPad and Mac. No account or internet connection is required. Reversi also supports two people sharing one screen or a solo game against a small offline computer opponent. AeroBoard uses Swift 6, SwiftUI and a single Apple peer-to-peer transport. Everything needed to play ships in the app.
+Three tabletop games for iPhone, iPad and Mac. Play with the people next to you over local Wi-Fi or pass a device around. No game account, server or internet connection is needed to play.
 
-**AeroRoute requires 0.5 on every participating device.** Native iPad support and same-device Reversi start in 0.4. Fleet Duel requires at least 0.3 on both devices. For Reversi, versions 0.2 through 0.5 share protocol 2 and can read the original version 1 games, including their signed histories and pairing keys. Version 0.1 used a different handshake. Read the [migration notes](#existing-games) before downgrading. See [validation](docs/validation.md) for the limits of the current physical-device evidence.
+[Get help](SUPPORT.md) · [Privacy policy](apple/Privacy.txt) · [Build from source](#build-and-launch) · [Release checklist](docs/release.md)
+
+| Game | Players | Free on iPhone and iPad | Full game on iPhone and iPad · Free on Mac |
+| --- | --- | --- | --- |
+| Reversi | 1–2 | Offline AI, same device and Nearby | All modes |
+| Fleet Duel | 2 | Join an invitation | Invite or join on separate devices |
+| AeroRoute | 2–4 | Join an invitation | Invite, join or play on one device |
+
+**One person can invite everyone.** A Mac includes all three games, permanently free. On iPhone and iPad one non-consumable purchase unlocks both additional games. Friends can join a Mac or an unlocked mobile device for free, finish the game, reconnect and play a rematch together. No subscription.
+
+To buy or restore on iPhone or iPad, open **Fleet Duel** or **AeroRoute**, choose **Unlock both games**, then choose **Buy once** or **Restore purchases**. Use the same Apple Account when restoring. Initial purchase and explicit restore require the App Store. Reversi, guest play and reopening saved games do not wait for the store.
+
+**Use 0.6 or later on every AeroRoute device.** Native iPad support and same-device Reversi start in 0.4. Fleet Duel requires at least 0.3 on both devices. For Reversi, versions 0.2 through 1.0 share protocol 2 and can read the original version 1 games, including their signed histories and pairing keys. Version 0.1 used a different handshake. Read the [migration notes](#existing-games) before downgrading. See [validation](docs/validation.md) for the limits of the current physical-device evidence.
 
 ## Play
 
-For a local game, select **Same device** in Reversi or AeroRoute, or **Play AI** in Reversi. Local games need no network permission. For a Nearby game, select the same game on every device, turn on Wi-Fi, choose **Nearby** and grant Local Network access. Invite the temporary name shown on the other screen. Compare all 12 characters in person and confirm on both screens. Decline if any differ. Each game has its own list of players.
+For a local game, select **Same device** in Reversi or AeroRoute, or **Play AI** in Reversi. Local games need no network permission. To play on separate devices, choose the same game, turn on Wi-Fi, open **Nearby** or **Join Nearby** and grant Local Network access. Invite the temporary name shown on the other screen. Compare all 12 characters in person and confirm on both screens. Decline if any differ. Each game has its own list of players.
 
-All three games save automatically. Open **Resume** on the device you played on. For Nearby, choose the same four-character game on all devices. Leave the game open during an interruption. If recovery times out, choose **Reconnect**. A finished game opens offline. Choose **Rematch** while connected to rotate starting roles.
+All three games save automatically. Open **Resume** on the device you played on. For Nearby, choose the same four-character game on all devices. Leave the game open during an interruption. If recovery times out, choose **Reconnect**. A finished game opens offline. Choose **Rematch** while connected to play another game.
 
 iPad and Mac share the same layouts. In a wide window the home screen places the game cover beside the play options, Reversi moves the scores beside the board, Fleet Duel shows both charts and AeroRoute places the flight map beside the planning controls. Turn the iPad upright or narrow the window to switch to a single column. Mac starts wide on first launch and can restore your previous window size.
 
 ### AeroRoute
 
-- Choose **Same device** and a player count, or open **Nearby** on each of two to four devices. One person invites the others individually. Both people verify the pairing code each time. Compare the group code and player count, then the inviter taps **Start with … players**. Keep that device in the game.
-- Find **You · P1** (or your own number) at the top left. The person symbol on the map marks your starting city. Your player number stays with you when a rematch rotates cities. The highest total assets after round 15 win.
-- Tap a number to see how many people want to fly that route each round. **Open** charges once and sends one idle plane. It flies again every round. **Add plane** uses a spare you already own. **Buy plane** spends $5 and leaves the new plane idle until you assign it. Tap a city for nearby routes or use **•••** to move planes, close a route or upgrade a hub.
-- Each group of three seats represents one plane. The route card shows ticket income less flight costs. From Singapore, try **Open** on the 6 to Bangkok. Three $2 tickets less one $2 flight give $4. Try **Add plane** for a projected $8, then **Undo** to compare. Estimates assume rivals keep their current flights. Your projected assets include all routes and one-time spending.
-- Spend up to two actions and **Lock plan**. All Nearby players can plan at once. On one device, hand it to the next player before revealing their screen. Only locked plans are saved. Once everyone locks, all devices settle demand, connections and operating costs. Tap the score strip for a breakdown.
-- Nearby results distinguish your player number from your finishing place. Saved Nearby games show your assets. Shared games show the leading total. Ties share victory. A rematch needs everyone's consent. See [rules and examples](docs/aeroroute.md) and [group recovery](docs/nearby.md#aeroroute-groups).
-- On Mac use ⌘L for routes, ⇧⌘M for management, ⌘I for standings, ⌘Z to undo and ⌘Return to lock a plan.
+- Choose **Same device** and a player count, or open **Nearby** or **Join Nearby** on each of two to four devices. One person invites the others individually. Both people verify the pairing code each time. Compare the group code and player count, then the inviter taps **Start with … players**. Keep that device in the game.
+- Look for **You · P1** or your own number. Every player starts in Hong Kong. Select a number on the map to preview a flight. Each number is a count of people still waiting. A checkmark means everyone on that route has a seat.
+- Choose **Send plane**, **Add plane** or **Compete** to submit one flight, or **Pass** to sit out this round. No plane is saved for later. You can fly again next round. On a shared device, hand it over before the next person taps **Start turn**. Choices take effect together.
+- One plane has three seats. A ticket is worth $2. Start with Hong Kong–Bangkok to see $6 in new fares minus the $3 Bangkok airport. You can open either or both airports on any line with waiting passengers. Once full, you can join only if you already have both airports and no flight on the line. Fares are shared in proportion to planes. The preview assumes no other airline changes this route.
+- The highest current ticket value minus airport fees wins. Tap the score strip for the breakdown and last choices. The game ends when all seats needed have been provided or everyone passes in the same round. Ties share victory. A rematch needs everyone's consent and keeps player numbers. See [examples](docs/aeroroute.md) and [group recovery](docs/nearby.md#aeroroute-groups).
+- On Mac use ⌘L for routes, ⌘I for standings, ⌘Return to send a plane and ⌘P to pass.
 
 ### Fleet Duel
 
@@ -68,7 +79,9 @@ Signing is a development step. The app does not need internet access to start a 
 
 ## Existing games
 
-The primary app uses `Library/Application Support/org.minifish.aeroboard/Matches` inside its home directory. Opening the library verifies existing games without rewriting them. The next accepted change to a version 1 Reversi game upgrades it to format 2. Fleet Duel uses format 3 with private deployment data per device. AeroRoute uses format 4 for its multiplayer ledger, including any locally sealed plan. Same-device Reversi games use the format 2 Reversi log with a new local opponent type. Builds before 0.4 cannot read these games. Keep the original files if a downgrade is planned. Never transfer your private save files to another player. Invalid saves stay untouched.
+Mac Release builds use App Sandbox. On first launch macOS uses [the migration list](apple/container-migration.plist) to migrate AeroBoard’s own Application Support folder into the app container. Back up the old Matches directory before switching builds. The original folder may move. Unsandboxed development builds and sandboxed releases use separate locations after migration.
+
+The primary app uses `Library/Application Support/org.minifish.aeroboard/Matches` inside its home directory. Opening the library verifies existing games without rewriting them. The next accepted change to a version 1 Reversi game upgrades it to format 2. Fleet Duel uses format 3 with private deployment data per device. AeroRoute uses format 4 for its multiplayer ledger, including any locally sealed plan. Games from 0.5 appear as **AeroRoute Classic** and finish under their original rules. New games and rematches use rules 2. Builds before 0.6 cannot open rules 2 games. Same-device Reversi games use the format 2 Reversi log with a new local opponent type. Builds before 0.4 cannot read these games. Keep the original files if a downgrade is planned. Never transfer your private save files to another player. Invalid saves stay untouched.
 
 The earlier comparison app used its own identifier ending in `.swiftui` and its own container. The main app leaves it alone. There is one shipping target now. See [Nearby and saved matches](docs/nearby.md) for the wire format, key handling, checksums and recovery rules.
 
@@ -81,6 +94,7 @@ xcrun swift-format lint --strict -r Sources Tests apple/UITests.swift Package.sw
 swift build -j 2 -Xswiftc -warnings-as-errors
 swift test -j 2
 AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests
+scripts/test-mac.sh access
 scripts/test-mac.sh home
 scripts/test-mac.sh offline
 scripts/test-mac.sh fleet
@@ -92,6 +106,8 @@ AEROBOARD_ROUTE_SAMPLES=3000 swift test -c release -j 2 --filter RouteRulesTests
 Reuse the running iPhone or iPad simulator. When one iOS simulator is booted, the test script selects it automatically. If none or several are running, use `xcrun simctl list devices available` and set `SIM_ID` to the UDID of the existing device you want. The script boots that device if needed. It leaves the simulator running. Each test uses the separate AeroBoard test app and fresh saves.
 
 ```sh
+scripts/test-ios.sh access
+scripts/test-ios.sh checkout
 scripts/test-ios.sh home
 scripts/test-ios.sh
 scripts/test-ios.sh nearby
@@ -102,6 +118,8 @@ scripts/test-ios.sh route
 
 Use an iPad destination for rotation checks during local play, aim and fleet review. The Nearby suites run additional players on the Mac and compare every saved history. They only need one simulator.
 
+The **Purchases** scheme uses [a local StoreKit catalog](apple/AeroBoard.storekit). Use **AeroBoard** for ordinary development, App Store sandbox testing and archives. `scripts/test-ios.sh purchase` exercises signed test transactions in the isolated app host. `checkout` also taps the real SwiftUI purchase button, relaunches the test app and refunds that transaction. Run the StoreKit tests sequentially. See [access and recovery](docs/nearby.md#who-can-start-a-game).
+
 For a read-only compatibility check on a nonempty library, set `AEROBOARD_VERIFY_LIBRARY` to its Matches directory and run `swift test -j 2 --filter testExistingLibraryReadOnly`. The opt-in test reports counts. It never writes a game.
 
 ## Code map
@@ -111,11 +129,16 @@ For a read-only compatibility check on a nonempty library, set `AEROBOARD_VERIFY
 | [Sources/AeroBoard](Sources/AeroBoard) | SwiftUI views, main-actor observation, accessibility and input |
 | [Reversi](Sources/AeroBoardCore/Reversi.swift) and [Search](Sources/AeroBoardCore/Search.swift) | Bitboards, legal moves and bounded negamax |
 | [Fleet](Sources/AeroBoardCore/Fleet.swift) and [FleetMatch](Sources/AeroBoardCore/FleetMatch.swift) | Private deployment, shot results, proofs and signed public history |
-| [AeroRoute](Sources/AeroBoardCore/AeroRoute.swift), [RouteMatch](Sources/AeroBoardCore/RouteMatch.swift) and [RouteRoom](Sources/AeroBoardCore/RouteRoom.swift) | Airline rules, sealed orders, verified group history and invitation lifecycle |
+| [AeroRoute](Sources/AeroBoardCore/AeroRoute.swift), [RouteMarket](Sources/AeroBoardCore/RouteMarket.swift), [RouteMatch](Sources/AeroBoardCore/RouteMatch.swift) and [RouteRoom](Sources/AeroBoardCore/RouteRoom.swift) | Airline rules, sealed orders, verified group history and invitation lifecycle |
 | [Engine](Sources/AeroBoardCore/Engine.swift) and [Screen](Sources/AeroBoardCore/Screen.swift) | Typed commands, game lifecycle and immutable snapshots |
+| [GameStore](Sources/AeroBoardCore/GameStore.swift) and [UnlockSheet](Sources/AeroBoard/UnlockSheet.swift) | iPhone and iPad purchases, verification, recovery and localized price |
 | [Match](Sources/AeroBoardCore/Match.swift) and [Store](Sources/AeroBoardCore/Store.swift) | Signed histories, replay, atomic saves and migration |
 | [Identity](Sources/AeroBoardCore/Identity.swift), [Radio](Sources/AeroBoardCore/Radio.swift) and [Protocol](Sources/AeroBoardCore/Protocol.swift) | Apple TLS, Bonjour, invitations, receipts and recovery |
 | [Core tests](Tests/AeroBoardCoreTests) and [UI tests](apple/UITests.swift) | Rules, AI, storage, failures, paired clients and real controls |
 | [Artwork](docs/artwork.md) | Bundled cover illustrations and original prompts |
 
 The [original AeroRoute concept](docs/AeroRoute.pdf) inspired the map, economy and travel theme. The app contains these three games.
+
+## License
+
+Source code is licensed under [Apache 2.0](LICENSE). The name, icons, cover illustrations and design PDF have [separate terms](RIGHTS.md).

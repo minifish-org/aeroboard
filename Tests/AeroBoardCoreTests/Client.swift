@@ -22,10 +22,12 @@ final class Client {
     private let engine: Engine
     let store: Store
 
-    init(using existing: Store? = nil) throws {
+    init(using existing: Store? = nil, access: GameAccess = .free) throws {
         store = try existing ?? temporaryStore()
-        engine = Engine(store: store) { [inbox] in inbox.accept($0) }
+        engine = Engine(store: store, access: access) { [inbox] in inbox.accept($0) }
     }
+
+    func updateAccess(_ value: GameAccess) { engine.updateAccess(value) }
 
     func send(_ command: Command) { engine.send(command) }
 

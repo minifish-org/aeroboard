@@ -2,8 +2,19 @@
 /tmp/
 .DS_Store
 *.mobileprovision
+*.provisionprofile
+*.p8
 *.p12
 *.cer
+*.key
+*.pem
+*.xcarchive/
+*.xcresult/
+*.ipa
+*.dSYM/
+*.pkg
+.env
+.env.*
 *.xcuserstate
 xcuserdata/
 

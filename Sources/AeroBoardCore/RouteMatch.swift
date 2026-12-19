@@ -2,14 +2,15 @@ import Foundation
 
 struct RouteSetup: Equatable, Codable, Sendable {
     var id: Bytes = .randomID()
-    var rules: UInt8 = 1
+    var rules: UInt8 = RouteBoard.currentRules
     let count: Int
     var rotation = 0
     var pins: [Bytes] = []
 
     func validate() throws {
-        guard rules == 1 else { throw GameError.version }
+        guard rules == 1 || rules == RouteBoard.currentRules else { throw GameError.version }
         guard id.count == 16, (2...4).contains(count), (0..<count).contains(rotation) else { throw GameError.invalid }
+        guard rules == 1 || rotation == 0 else { throw GameError.invalid }
         guard
             pins.isEmpty
                 || (pins.count == count && Set(pins).count == count && pins.allSatisfy { $0.count == 32 })
@@ -31,7 +32,8 @@ struct RoutePlan: Equatable, Codable, Sendable {
     let orders: [RouteAction]
     let salt: Data
 
-    /// Called only after checking every index and action via Airline.planning.
+    /// The setup digest binds the version. Preserve the original tags and
+    /// give a pass a distinct tag, never an absent or empty plan.
     var commitment: Data {
         var bytes = Bytes("AeroRoute/plan/1".utf8) + salt
         for action in orders {
@@ -42,6 +44,8 @@ struct RoutePlan: Equatable, Codable, Sendable {
             case .move(let i, let j): bytes += [3, UInt8(i), UInt8(j ?? 255)]
             case .close(let i): bytes += [4, UInt8(i)]
             case .hub(let city): bytes += [5, UInt8(city.rawValue)]
+            case .fly(let i): bytes += [6, UInt8(i)]
+            case .pass: bytes.append(7)
             }
         }
         return Data(bytes.sha256)
@@ -139,7 +143,7 @@ struct RouteMatch: Equatable, Sendable {
         }
         self.key = key
         self.setup = setup
-        board = try RouteBoard(count: setup.count, rotation: setup.rotation)
+        board = try RouteBoard(count: setup.count, rotation: setup.rotation, rules: setup.rules)
         position = Stamp(id: setup.id, seq: 0, digest: setup.digest)
         history = RouteHistory(rows: [], head: position)
     }
@@ -172,7 +176,7 @@ struct RouteMatch: Equatable, Sendable {
 
     mutating func submit(_ orders: [RouteAction], for turn: RouteTurn) throws {
         guard self.turn == turn else { throw GameError.illegal }
-        _ = try board.airlines[turn.seat].planning(orders)
+        try board.validate(orders, for: turn.seat)
         let plan = RoutePlan(orders: orders, salt: key == nil ? Data() : Data(Bytes.randomID()))
         let commitment = plan.commitment
         let signature = try key?.rawSignature(
@@ -188,9 +192,9 @@ struct RouteMatch: Equatable, Sendable {
     }
 
     mutating func merge(_ remote: RouteHistory) throws {
-        guard let key, remote.head.id == setup.id else { throw GameError.invalid }
+        guard key != nil, remote.head.id == setup.id else { throw GameError.invalid }
         if remote == history { return }
-        var peer = try Self(setup, key: key)
+        var peer = self
         try peer.replay(remote.rows)
         guard remote.head == peer.history.head else { throw GameError.divergent }
         let rows = try history.union(remote)
@@ -221,20 +225,27 @@ struct RouteMatch: Equatable, Sendable {
 
     private func check(_ plan: RoutePlan, in entry: RouteEntry, seat: Int) throws {
         guard plan.salt.count == (key == nil ? 0 : 16) else { throw GameError.invalid }
-        _ = try board.airlines[seat].planning(plan.orders)
+        try board.validate(plan.orders, for: seat)
         guard plan.commitment == entry.commitment else { throw GameError.invalid }
     }
 
-    /// Bound replay to 60 orders. Verify signatures against the previous
+    /// Bound replay by the map. Verify signatures against the previous
     /// settled digest, even when a peer supplies a complete missing suffix.
     private mutating func replay(_ rows: [RouteHistory.Row]) throws {
-        guard rows.count <= RouteBoard.rounds else { throw GameError.invalid }
-        board = try RouteBoard(count: setup.count, rotation: setup.rotation)
-        position = Stamp(id: setup.id, seq: 0, digest: setup.digest)
+        guard rows.count <= board.historyLimit else { throw GameError.invalid }
+        // Reuse only a byte-for-byte identical, previously verified settled
+        // prefix. Recheck the entire open row, even for a single new receipt.
+        if !rows.starts(with: history.rows.prefix(board.completed)) {
+            board = try RouteBoard(count: setup.count, rotation: setup.rotation, rules: setup.rules)
+            position = Stamp(id: setup.id, seq: 0, digest: setup.digest)
+        }
         var digest = position.digest
-        var sequence = 0
-        for (round, entries) in rows.enumerated() {
-            guard entries.count == setup.count, entries.contains(where: { $0 != nil }) else { throw GameError.invalid }
+        var sequence = board.completed * setup.count * 2
+        for round in board.completed..<rows.count {
+            let entries = rows[round]
+            guard !board.finished, entries.count == setup.count, entries.contains(where: { $0 != nil }) else {
+                throw GameError.invalid
+            }
             let complete = !entries.contains(nil)
             var plans: [[RouteAction]] = []
             var bytes = position.digest
@@ -263,7 +274,7 @@ struct RouteMatch: Equatable, Sendable {
             }
             if plans.count == setup.count {
                 try board.settle(plans)
-                for airline in board.airlines { bytes += airline.canonical }
+                bytes += board.canonical
                 position = Stamp(id: setup.id, seq: board.completed, digest: bytes.sha256)
             } else if round + 1 != rows.count {
                 throw GameError.invalid
@@ -274,8 +285,21 @@ struct RouteMatch: Equatable, Sendable {
     }
 }
 
-extension Airline {
+extension RouteBoard {
     fileprivate var canonical: Bytes {
+        if classic { return airlines.flatMap(\.classicBytes) }
+        var bytes = [end?.rawValue ?? 0, UInt8(waiting)]
+        for (i, airline) in airlines.enumerated() {
+            bytes += airline.flights.map { UInt8($0) }
+            for city in RouteCity.allCases { bytes.append(airline.airports.contains(city) ? 1 : 0) }
+            bytes += withUnsafeBytes(of: Int32(scores[i].units).bigEndian) { Bytes($0) }
+        }
+        return bytes
+    }
+}
+
+extension Airline {
+    fileprivate var classicBytes: Bytes {
         var bytes = [UInt8(home.rawValue), UInt8(planes)] + flights.map { UInt8($0) }
         for city in RouteCity.allCases {
             bytes.append(hubs.contains(city) ? 2 : airports.contains(city) ? 1 : 0)

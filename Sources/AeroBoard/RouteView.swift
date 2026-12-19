@@ -27,9 +27,13 @@ struct RouteView: View {
                 .foregroundStyle(Color.airline(turn.seat))
             Text("Pass to P\(turn.seat + 1)").font(.display(31))
                 .accessibilityIdentifier("Pass player")
-            Text("\(company.home.name) (\(company.home.code)) · Round \(turn.position.seq + 1) of 15")
-                .font(.label(19)).foregroundStyle(Color.airline(turn.seat))
-            Text("Take the device before starting your turn. Plans stay hidden until everyone is ready.")
+            Text(
+                table.board.classic
+                    ? "\(company.home.name) · Round \(turn.position.seq + 1) of 15"
+                    : "Round \(turn.position.seq + 1) · \(table.board.waiting) waiting"
+            )
+            .font(.label(19)).foregroundStyle(Color.airline(turn.seat))
+            Text("Take the device before starting your turn. Choices stay private until everyone has played.")
                 .multilineTextAlignment(.center).foregroundStyle(Color.mutedInk)
             ActionButton(title: "Start turn", symbol: "arrow.right") { acceptedTurn = turn }
                 .keyboardShortcut(.defaultAction)
@@ -40,37 +44,53 @@ struct RouteView: View {
     }
 }
 
-private enum RoutePanel: String, Identifiable {
-    case markets = "Routes"
-    case manage = "Manage airline"
-    case scores = "Standings"
-    case guide = "How to play"
-    var id: String { rawValue }
+private enum RoutePanel: Hashable, Identifiable {
+    case markets(RouteCity?)
+    case manage, scores, guide
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .markets: "Routes"
+        case .manage: "Manage airline"
+        case .scores: "Standings"
+        case .guide: "How to play"
+        }
+    }
 }
 
-/// A draft belongs to one settled position and one seat. Changing window
-/// size, reading help and reconnecting leave it intact. Only Lock plan writes.
+/// Selection stays on this device. A turn token binds a tap to one settled
+/// position and one player, even across handoff, resize and recovery.
 private struct RouteDesk: View {
     @Environment(Game.self) private var game
     let room: RouteScreen
     let table: RouteTable
     @State private var selection: Int?
     @State private var draft: [RouteAction] = []
-    @State private var panel: RoutePanel?
-    @State private var airport: RouteCity?
     @State private var confirmSkip = false
+    @State private var panel: RoutePanel?
 
     private var me: Int { table.player }
     private var original: Airline { table.board.airlines[me] }
-    private var company: Airline {
-        (try? original.planning(table.lockedOrders ?? draft)) ?? original
-    }
+
     private var line: RouteLine {
         if let selection { return RouteLine.all[selection] }
+        if !table.board.classic {
+            if case .fly(let index) = table.lockedOrders?.first { return RouteLine.all[index] }
+            if !table.board.lastMoves.isEmpty, case .fly(let index) = table.board.lastMoves[me],
+                table.board.offer(RouteLine.all[index], for: me).available
+            {
+                return RouteLine.all[index]
+            }
+            let bangkok = RouteLine.all[8]
+            if table.board.completed == 0 { return bangkok }
+            return RouteLine.all.first { line in
+                let offer = table.board.offer(line, for: me)
+                return offer.available && offer.missing.count < 2
+            } ?? RouteLine.all.first { !table.board.market($0).full } ?? bangkok
+        }
         if let first = RouteLine.all.first(where: { original.flights[$0.id] > 0 }) { return first }
         return RouteLine.all.first { original.openingFee($0) != nil } ?? RouteLine.all[0]
     }
-    private var points: Int { 2 - draft.reduce(0) { $0 + $1.points } }
     private var canEdit: Bool { table.connected && table.turn != nil }
 
     var body: some View {
@@ -98,8 +118,7 @@ private struct RouteDesk: View {
                     }
                 } else {
                     standings(short: short)
-                    // Reserve space for the controls first, including the tip and
-                    // both lines on the lock button. Only the chart stretches.
+                    // Reserve space for the actions first. Only the map stretches.
                     map.frame(minHeight: 180, idealHeight: 180, maxHeight: width * 0.93)
                         .layoutPriority(-1)
                     controls(compact: compact, wide: false, short: short)
@@ -114,16 +133,18 @@ private struct RouteDesk: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .center : .top)
         }
         .sheet(item: $panel) { panel in
-            RouteSheet(title: panel.rawValue) {
+            RouteSheet(title: panel.title) {
                 switch panel {
-                case .guide: RouteGuide()
+                case .guide:
+                    if table.board.classic { ClassicGuide() } else { RouteGuide() }
                 case .scores: RouteStandings(table: table)
-                case .markets:
-                    RouteMarkets(
-                        board: table.board, me: me, company: company, airport: airport, current: line.id
-                    ) { index in
-                        selection = index
-                        self.panel = nil
+                case .markets(let airport):
+                    if table.board.classic {
+                        RouteMarkets(
+                            board: table.board, me: me, company: company, airport: airport, current: line.id,
+                            select: select)
+                    } else {
+                        MarketList(table: table, airport: airport, current: line.id, select: select)
                     }
                 case .manage:
                     RouteManage(company: company, line: line, points: points) { order in
@@ -136,6 +157,11 @@ private struct RouteDesk: View {
         .onChange(of: table.connected) { _, connected in
             if !connected { panel = nil }
         }
+    }
+
+    private func select(_ index: Int) {
+        selection = index
+        panel = nil
     }
 
     private func toolbar(short: Bool) -> some View {
@@ -151,7 +177,12 @@ private struct RouteDesk: View {
                 Image(systemName: "person.crop.circle.fill").font(.system(size: 25))
                 VStack(alignment: .leading, spacing: 0) {
                     Text("You · P\(me + 1)").font(.label(18))
-                    Text("\(original.home.name) (\(original.home.code))").font(.label(13))
+                    Text(
+                        table.board.classic
+                            ? "\(original.home.name) (\(original.home.code))"
+                            : "AeroRoute · \(table.id)"
+                    )
+                    .font(.label(13))
                 }
             }
             .foregroundStyle(Color.airline(me))
@@ -159,9 +190,16 @@ private struct RouteDesk: View {
             .accessibilityIdentifier("Your airline")
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 0) {
-                Text("AeroRoute").font(.display(18))
-                Text("Round \(min(table.board.completed + 1, 15))/15")
-                    .font(.label(13)).accessibilityIdentifier("Route round")
+                if table.board.classic {
+                    Text("Classic").font(.display(18))
+                    Text("Round \(min(table.board.completed + 1, 15))/15").font(.label(13))
+                } else {
+                    Label("\(table.board.waiting) waiting", systemImage: "person.2.fill")
+                        .font(.label(18)).monospacedDigit().accessibilityIdentifier("Waiting passengers")
+                    Text("Round \(table.board.completed + (table.board.finished ? 0 : 1))")
+                        .font(.label(13)).foregroundStyle(Color.mutedInk)
+                        .accessibilityIdentifier("Route round")
+                }
             }
             .foregroundStyle(Color.ink)
             Button {
@@ -179,21 +217,24 @@ private struct RouteDesk: View {
         RouteMap(
             board: table.board, player: me, airline: company,
             selected: line.id, select: { selection = $0 },
-            showCity: { city in
-                airport = city
-                panel = .markets
-            })
+            showCity: { panel = .markets($0) })
     }
 
     private var legend: some View {
         HStack(spacing: 8) {
-            Image(systemName: "6.circle").font(.label(19))
-            Text("Passengers")
-            Spacer()
-            Image(systemName: "airplane")
-            Text("Solid lines fly")
-            Spacer()
-            Text("Game \(table.id)").monospaced()
+            if table.board.classic {
+                Label("Passengers", systemImage: "6.circle")
+                Spacer()
+                Label("Solid lines fly", systemImage: "airplane")
+                Spacer()
+                Text("Game \(table.id)").monospaced()
+            } else {
+                Label("Waiting", systemImage: "3.circle")
+                Spacer()
+                Label("All seated", systemImage: "checkmark.circle.fill")
+                Spacer()
+                Label("Your airport", systemImage: "building.2.fill")
+            }
         }
         .font(.label(14)).foregroundStyle(Color.mutedInk)
         .padding(.horizontal, 6)
@@ -212,15 +253,22 @@ private struct RouteDesk: View {
                             if short {
                                 Text(seat == me ? "You" : "P\(seat + 1)")
                             } else {
-                                Text(seat == me ? "You · P\(me + 1)" : "P\(seat + 1) \(airline.home.code)")
+                                Text(
+                                    seat == me
+                                        ? "You · P\(me + 1)"
+                                        : "P\(seat + 1)" + (table.board.classic ? " \(airline.home.code)" : ""))
                             }
                             if table.locked[seat] { Image(systemName: "checkmark") }
                         }
                         .font(.label(12))
-                        Text(short ? "$\(airline.assets)" : "$\(airline.assets) assets").font(.label(15))
+                        Text(table.board.scores[seat].description + (table.board.classic && !short ? " assets" : ""))
+                            .font(.label(16)).monospacedDigit()
+                        if !short, !table.board.changes.isEmpty {
+                            Text(table.board.changes[seat].signed).font(.label(12)).monospacedDigit()
+                        }
                     }
                     .lineLimit(1).minimumScaleFactor(0.72)
-                    .frame(maxWidth: .infinity, minHeight: short ? 29 : 46)
+                    .frame(maxWidth: .infinity, minHeight: short ? 38 : table.board.classic ? 46 : 60)
                     .foregroundStyle(seat == me ? Color.white : Color.airline(seat))
                     .background(seat == me ? Color.airline(seat) : Color.card, in: .rect(cornerRadius: 12))
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.airline(seat).opacity(0.32)) }
@@ -231,50 +279,92 @@ private struct RouteDesk: View {
         }
         .buttonStyle(Press())
         .accessibilityLabel(
-            "Standings and last round. You are P\(me + 1), \(original.home.name), $\(original.assets) in assets"
+            "Standings and last round. You are P\(me + 1), score \(table.board.scores[me].description)"
         )
         .accessibilityIdentifier("Standings")
         .keyboardShortcut("i", modifiers: .command)
     }
 
     @ViewBuilder private func controls(compact: Bool, wide: Bool, short: Bool) -> some View {
+        if !table.connected {
+            recovery
+        } else if table.board.classic {
+            classicControls(compact: compact, wide: wide, short: short)
+        } else {
+            FlightControls(
+                room: room, table: table, line: line, compact: compact, wide: wide,
+                openList: { panel = .markets(nil) },
+                sendPlane: { turn in
+                    // A keyboard shortcut can outlive the rendered route card.
+                    // Resolve the current selection at the instant of submission.
+                    game.send(.plan(turn, [.fly(line.id)]))
+                })
+        }
+    }
+
+    @ViewBuilder private var recovery: some View {
+        let paused = room.nearby?.state == .paused
+        let syncing = room.nearby?.state == .synchronizing
+        VStack(spacing: 10) {
+            Text(paused ? "Game paused" : syncing ? "Checking plans…" : "Reconnecting…")
+                .font(.display(22))
+            if !room.note.isEmpty { Notice(text: room.note) }
+            if !room.waiting.isEmpty {
+                let seats = room.waiting.map { "P\($0 + 1)" }.joined(separator: ", ")
+                Text("Waiting for \(seats). Keep AeroRoute open on each device.")
+                    .font(.label(15)).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
+            }
+            if paused {
+                ActionButton(title: "Reconnect", symbol: "arrow.clockwise") { game.send(.reconnect) }
+            } else if !syncing {
+                ActionButton(title: "Pause", primary: false) { game.send(.pause) }
+            }
+        }
+    }
+}
+
+// Only games saved with rules 1 have an editable, two-action draft.
+extension RouteDesk {
+    private var company: Airline {
+        guard table.board.classic else { return original }
+        return (try? original.planning(table.lockedOrders ?? draft)) ?? original
+    }
+    private var points: Int { 2 - draft.reduce(0) { $0 + $1.points } }
+
+    @ViewBuilder func classicControls(compact: Bool, wide: Bool, short: Bool) -> some View {
         VStack(spacing: short ? 4 : compact ? 6 : wide ? 16 : 10) {
-            if table.connected {
-                let report = table.board.forecast(for: me, flying: company)
-                let flight = report.lines[line.id]
-                let order: RouteAction = flight.planes > 0 ? .add(line.id) : .open(line.id)
-                let after = preview(order)
-                if !room.note.isEmpty { Notice(text: room.note) }
-                if short {
-                    HStack {
-                        Text("$\(company.cash) cash")
-                        Spacer()
-                        Text("\(company.planes - company.idle) flying")
-                        Spacer()
-                        Text("\(company.idle) idle")
-                        Spacer()
-                        Text("\(canEdit ? points : 0)/2 actions")
-                    }
-                    .font(.label(14)).lineLimit(1).minimumScaleFactor(0.84)
-                    .padding(.horizontal, 5)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("Airline resources")
-                } else {
-                    resources(wide: wide)
+            let report = table.board.forecast(for: me, flying: company)
+            let flight = report.lines[line.id]
+            let order: RouteAction = flight.planes > 0 ? .add(line.id) : .open(line.id)
+            let after = preview(order)
+            if !room.note.isEmpty { Notice(text: room.note) }
+            if short {
+                HStack {
+                    Text("$\(company.cash) cash")
+                    Spacer()
+                    Text("\(company.planes - company.idle) flying")
+                    Spacer()
+                    Text("\(company.idle) idle")
+                    Spacer()
+                    Text("\(canEdit ? points : 0)/2 actions")
                 }
-                marketCard(flight, after: after, order: order, compact: compact, short: short)
-                if canEdit {
-                    confirmation(report, after: after, compact: compact, short: short)
-                } else {
-                    let ready = table.locked.filter { $0 }.count
-                    Label("Plan locked · \(ready)/\(room.count) ready", systemImage: "lock.fill")
-                        .font(.label(18)).foregroundStyle(Color.pine)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Color.mint, in: .rect(cornerRadius: 15))
-                        .accessibilityIdentifier("Locked plan")
-                }
+                .font(.label(14)).lineLimit(1).minimumScaleFactor(0.84)
+                .padding(.horizontal, 5)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("Airline resources")
             } else {
-                recovery
+                resources(wide: wide)
+            }
+            marketCard(flight, after: after, order: order, compact: compact, short: short)
+            if canEdit {
+                confirmation(report, after: after, compact: compact, short: short)
+            } else {
+                let ready = table.locked.filter { $0 }.count
+                Label("Plan locked · \(ready)/\(room.count) ready", systemImage: "lock.fill")
+                    .font(.label(18)).foregroundStyle(Color.pine)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Color.mint, in: .rect(cornerRadius: 15))
+                    .accessibilityIdentifier("Locked plan")
             }
             if wide {
                 HStack {
@@ -334,8 +424,7 @@ private struct RouteDesk: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button {
-                    airport = nil
-                    panel = .markets
+                    panel = .markets(nil)
                 } label: {
                     Image(systemName: "list.bullet").font(.label(20)).frame(width: 44, height: short ? 38 : 44)
                         .background(Color.mint, in: .rect(cornerRadius: 12)).foregroundStyle(Color.pine)
@@ -380,7 +469,7 @@ private struct RouteDesk: View {
         .overlay { RoundedRectangle(cornerRadius: 19).strokeBorder(Color.edge) }
     }
 
-    private var finalRound: Bool { table.board.completed == RouteBoard.rounds - 1 }
+    private var finalRound: Bool { table.board.completed == RouteBoard.classicRounds - 1 }
     private var idleLoss: Int { Airline.planePrice - Airline.planeValue }
     private var rivalPlanes: Int {
         table.board.airlines.indices.filter { $0 != me }.reduce(0) {
@@ -518,30 +607,12 @@ private struct RouteDesk: View {
         game.send(.plan(turn, draft))
     }
 
-    @ViewBuilder private var recovery: some View {
-        let paused = room.nearby?.state == .paused
-        let syncing = room.nearby?.state == .synchronizing
-        VStack(spacing: 10) {
-            Text(paused ? "Game paused" : syncing ? "Checking plans…" : "Reconnecting…")
-                .font(.display(22))
-            if !room.note.isEmpty { Notice(text: room.note) }
-            if !room.waiting.isEmpty {
-                let seats = room.waiting.map { "P\($0 + 1)" }.joined(separator: ", ")
-                Text("Waiting for \(seats). Keep AeroRoute open on each device.")
-                    .font(.label(15)).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
-            }
-            if paused {
-                ActionButton(title: "Reconnect", symbol: "arrow.clockwise") { game.send(.reconnect) }
-            } else if !syncing {
-                ActionButton(title: "Pause", primary: false) { game.send(.pause) }
-            }
-        }
-    }
 }
-
 extension RouteAction {
-    fileprivate var caption: String {
+    var caption: String {
         switch self {
+        case .fly(let i): RouteLine.all[i].label
+        case .pass: "Pass"
         case .open(let i): "Open " + RouteLine.all[i].label
         case .buy: "Buy plane"
         case .add(let i): "+1 " + RouteLine.all[i].label

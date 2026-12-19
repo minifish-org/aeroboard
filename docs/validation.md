@@ -1,5 +1,90 @@
 # AeroBoard validation
 
+## AeroBoard 1.0 (9) · Free guest play and mobile unlock
+
+19 December 2026, Singapore time. M4 MacBook Air on macOS 27.2.1, Xcode 27.2, Swift 6.4.2 and the existing iPhone 18 Pro simulator on iOS 27.2. No changes to live App Store pricing or customer accounts. The [release checklist](release.md) describes the remaining store and hardware steps.
+
+### Purchase and guest access
+
+| Check | Observed result |
+| --- | --- |
+| `scripts/test-ios.sh checkout` | The isolated app host ran two StoreKit tests. Local catalog purchase, cancellation, network failure, Ask to Buy approval, reopening, restore, refund and live revocation passed. The UI tapped **Buy once · $2.99** and both games unlocked. The app reopened with full access. A separate hosted test found the single UI transaction, refunded it and observed free access. No real charge. |
+| `scripts/test-ios.sh access` | Free Reversi modes, both Join Nearby screens, purchase sheet, Restore purchases, close and offline policy links passed. No outbound premium invitation or same-device AeroRoute start was offered to the guest. |
+| `scripts/test-mac.sh access` | All three games could start without a purchase, including same-device AeroRoute. Help opened the bundled privacy policy. The release binary links no StoreKit framework. |
+| `scripts/test-ios.sh fleet` | The free role entered the invitation screen and declined a paid player’s invite. After swapping roles, the mobile app invited the free peer. The two clients recovered the game, verified 21 shots and agreed on both fleets. |
+| `scripts/test-ios.sh route` | The unlocked app invited three free Swift clients. All four histories and standings matched. After rematch the app reopened in the free role, accepted an invitation as P3 in a three-player group, sent its plane and reached round 2. |
+| `scripts/test-mac.sh route` | The always-free Mac and three peers matched scores of $2.67, $7.67, $7.67 and $15. The Mac also accepted another group’s invitation. |
+
+The StoreKit tests use Xcode’s local catalog and an isolated bundle. On the first cold test session the simulator showed an account prompt. No account was entered. Repeated runs of the full checkout sequence passed. The purchase UI and hosted tests are separate processes. A hosted test checks the app’s transaction history because the UI runner has a different StoreKit history. For the single non-consumable, immediately enumerating current entitlements sometimes returned nothing after the local purchase. Looking up the latest signed transaction by product ID and checking revocation passed the purchase, restore and refund tests.
+
+### Regression checks and archives
+
+- Strict Swift formatting, `swift build -j 2 -Xswiftc -warnings-as-errors` and all three `scripts/apple.sh` builds passed. The device build without signing arguments is unsigned. Both separate Release archives were signed with Apple Development, verified with `codesign --verify --deep --strict` and included dSYMs. The iOS archive supports iPhone and iPad on arm64. The Mac archive supports arm64 and x86_64 with App Sandbox and incoming and outgoing network entitlements. Both have the privacy manifest and offline policy. Neither contains the test catalog, XCTest, StoreKitTest, save override or test access switch. The sandbox migration manifest is Mac-only.
+- `AEROBOARD_NETWORK_TESTS=1 AEROBOARD_VERIFY_LIBRARY="$HOME/Library/Application Support/org.minifish.aeroboard/Matches" swift test -j 2` ran 81 cases in 76.7 seconds. 76 passed, including 14 network tests. The five tests that coordinate external UI runners require the separate scripts. Eight existing Mac games including six signed histories verified read-only. A separate run of the network filter passed all 14 cases.
+- Guest tests exercised denied invitations between free clients, a purchase during discovery, loss of access while inviting and an invalidated departure. An existing same-device match survived revocation and a restart. A new local table and a local rematch stayed locked until access returned. Nearby guests completed games and rematches with the original group. Two, three and four airlines settled in 21, 17 and 14 rounds in the deterministic network fixtures.
+- Mac and iPhone home switching and local AeroRoute passed. Mac Reversi also completed under the network-denied test policy. No financial or scoring rules changed in the purchase integration.
+- For the Mac migration check a development-signed copy of the release was assigned a clean test identifier. A disposable previous-format Application Support folder contained one saved same-device Reversi game from the UI tests. A migration entry targeting only the nested Matches path failed to show Resume. Migrating `${ApplicationSupport}/${BundleId}` restored the expected game ID and all four opening moves. The original test directory moved. Keep a backup and test the actual distribution identity before upgrading an existing installation.
+
+### Remaining checks
+
+Verify the configured product in Apple’s sandbox and TestFlight, including restoration on a different device signed in to the same account, cold launch with radios disabled after purchase and an unentitled friend joining a Mac. Recheck iPad layouts in both orientations, a full physical two-iPhone game and three- and four-device play. Record radio states, permission state, discovery and recovery times. The earlier physical results below apply to their recorded builds. Same-Mac peers, a simulator and a network-denied process do not establish airplane-mode performance.
+
+## AeroRoute 0.6.0 (8) · One choice per round
+
+19 December 2026, Singapore time. M4 MacBook Air on macOS 27.2.1 (26B131), Xcode 27.2 (27B52), Swift 6.4.2 and the running iPhone 18 Pro simulator on iOS 27.2. New AeroRoute games use [rules 2](aeroroute.md). Upgrade every device in a group before playing or resuming. The 0.5 games recorded later in this document used the original economy.
+
+### Physical two-player game with rules 2
+
+We upgraded the M4 MacBook Air and an iPhone 16 Pro running iOS 27.2.1 in place from 0.5.0 (7) to development-signed release 0.6.0 (8). Both retained their signing identities and app identifier. The iPhone invited the Mac in **AeroRoute → Nearby**. Both players compared all 12 pairing characters before accepting. Game `BE7C` ran from approximately 18:20:50 to 18:22:40 Singapore time. We saw no pause or reconnect during play. Both screens showed 20 rounds, all 91 passengers seated, the same two scores and result code `6C01D6`.
+
+| Player | Device | Ticket fares | Airport fees | Score | Last round |
+| --- | --- | ---: | ---: | ---: | ---: |
+| P1 | iPhone 16 Pro | $91.33 | $36 | $55.33 | +$2.67 |
+| P2 | MacBook Air | $90.67 | $38 | $52.67 | −$0.67 |
+
+The game continued beyond round 15. At the start of round 20 one passenger still needed a seat between Singapore and Kuala Lumpur. P2 already had one plane there. Both players sent a plane. The four passengers' $8 in fares split one third to P1 and two thirds to P2. P1 overtook P2 on this last flight.
+
+Both libraries gained one matching game. The seven previous Mac saves retained their SHA-256 hashes. The six previous iPhone saves retained their filenames, sizes and modification times. The read-only Mac library check verified all eight matches including six signed histories.
+
+The Mac had Wi-Fi on with an active interface. CoreDevice reported a local network transport for iPhone installation. Nearby discovery and play succeeded. We did not independently check the permission settings, Bluetooth, airplane mode, Wi-Fi association, cable, hotspot, internet access or the path chosen for gameplay. Router-free operation remains unverified for this build.
+
+### Two ways to finish
+
+- **Everyone passed.** Run `scripts/test-mac.sh route-local` or `scripts/test-ios.sh route-local`. The three players start in Hong Kong. P1 flies to Bangkok twice, P2 builds Bangkok and Kuala Lumpur, then P2 enters the full Bangkok–Hong Kong market. P1 loses $4 and P2 gains $4. P3 cannot enter without Bangkok. All three pass on round four. The result shows 82 people still waiting, a shared $5 victory and $0 for P3. Rematch resets all 91 passengers. The Mac run denied network access.
+- **All passengers seated.** Run `scripts/test-mac.sh route` or `scripts/test-ios.sh route`. The app invites three independent Swift clients on the Mac. P1 passes, quits, resumes with that choice sealed and flies next round. A different player disconnects before round three. Input pauses and resumes. All four stores agree on all nine rows, the full digest and scores of $2.67, $7.67, $7.67 and $15. The app shows P1 and fourth place separately, keeps P1 on rematch and joins another group as P3. Each new match has a different digest.
+- **Simulations.** The [release simulation](aeroroute.md#equal-policy-checks) used 3,000 seeds at each group size. All 9,000 games ended, 7,894 with every passenger seated and 1,106 by unanimous pass. The test compares the total of all scores plus airport fees with twice the number of passengers seated. This policy runs only in tests. It gives no estimate of human play time.
+
+### Replay and recovery
+
+- The independent-client suite used Bonjour and TLS on one Mac with separate keys and stores. Two, three and four players played 21, 17 and 14 rounds (result codes `AE89DC`, `AE6C64`, `B757BE`). In a rematch, every player except the last passed. Each group stayed at round zero until the last explicit pass, then agreed on a draw with 91 still waiting. The tests also cover declining a rematch, an interrupted guest, restarting the inviter, all four players restarting in reverse order, crossed invitations and a changed lobby.
+- The signed long-game fixture completed 62 rounds with 248 signed choices. One framed history measured 58,126 bytes. The group parser accepted it one byte at a time and replay from disk agreed. The ordinary parser rejected that length. A padded heartbeat exceeding 32 KiB and an AeroRoute length exceeding 96 KiB were both rejected.
+- The read-only library check verified all seven existing Mac saves, five of them signed. In a separate test, two new clients opened two test saves from a rules 1 match with rotated starting cities, 14 completed rounds and one sealed choice. Both finished under Classic rules. Rematch preserved the previous result, keys and player numbers, issued a new ID and started both airlines at Hong Kong.
+
+### Interface checks
+
+| App | Home | Same device | Nearby with three peers | Nearby result |
+| --- | ---: | ---: | ---: | --- |
+| Mac | 47.7 s | 56.8 s | 73.9 s | `F92029` |
+| iPhone 18 Pro simulator | 37.6 s | 40.5 s | 68.3 s | `BB596B` |
+
+The first Mac run exposed a stale selection. The card showed Bangkok–Hong Kong but ⌘Return submitted Shanghai–Tokyo after closing a sheet. The test now checks the actual flight in the ledger. It also verifies that tapping Hong Kong lists only connecting routes. The first phone run exposed an inaccessible explanation on an unavailable route. The corrected label describes the missing airport. After a pass, the locked screen explains unanimous settlement and hides the hypothetical flight income, including after relaunch.
+
+The iPhone tests reused one running simulator with a separate test app and save directory. Timings include XCTest. The group runs used local Mac peers. These checks do not establish wireless range, router-free discovery, airplane-mode behavior or real-world input latency.
+
+### Builds and test commands
+
+The [standard checks](../README.md#verification) passed strict swift-format lint, the warnings-as-errors SwiftPM build, and debug builds for macOS, iOS Simulator and unsigned iOS devices. Both development-signed release builds passed `codesign --verify --deep --strict` with the previous identities. The Mac build includes arm64 and x86_64. We extracted the local Mac ZIP, compared its contents byte for byte and verified the signature again. The iOS 17+ build declares both device families, portrait on iPhone and all four orientations on iPad.
+
+The final default suite passed 59 cases and skipped 17 opt-in cases. We used `AEROBOARD_NETWORK_TESTS=1` and `AEROBOARD_VERIFY_LIBRARY` set to the original Mac Matches directory with `swift test --skip-build -j 2`. That run passed 69 cases and skipped five peer UI cases. Two cases were added afterward. The signed Classic rematch ran separately with `AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter RouteNetworkTests/testResumeClassicGroupThenRematchWithCurrentRules`. The default and release suites checked that two airlines can seat the final passenger and enter a different full route in the same round, in either seat order.
+
+Fleet Duel retained its original frame limit. Both `scripts/test-mac.sh fleet` and `scripts/test-ios.sh fleet` verified matching signed records after 21 shots, in 85.9 s and 85.5 s respectively. The Reversi test `scripts/test-ios.sh nearby` passed in 93.4 s. The same position at move two survived three interruptions. From activation or selecting Resume, recovery took 1.39 s, 1.47 s and 1.28 s. The two clients agreed on Black 19 and White 45 after 62 actions.
+
+All 76 distinct SwiftPM cases passed across these runs, including all five peer UI cases. Home and same-device checks ran separately through XCTest. We removed only the two simulator test bundles created during this run and left the original simulator running.
+
+### Still to verify on devices
+
+Check the unanimous pass ending and interruption recovery on iPhone and Mac. Perform the [group checklist](#aeroroute-on-three-and-four-physical-devices) for both endings with three and four devices. Repeat the iPhone–Mac game without a shared network and the two-iPhone airplane-mode test with Wi-Fi on and no network joined. Recheck iPad rotation, touch targets and VoiceOver on the new map. No iPad simulator was started for this pass.
+
 ## Home controls · 0.5.0 (7)
 
 18 December 2026, Singapore time. Switching from Reversi to Fleet Duel used to recenter the whole menu because Fleet Duel has fewer actions. In a 482 × 577 Mac window the middle tab moved down 14.5 points and right 8.5 points when the scroll bar disappeared. The old layout also left gaps between the buttons in the game picker.
@@ -24,7 +109,7 @@ For a physical touch check, switch games repeatedly on the iPhone, including nea
 
 ### Automated checks
 
-- Strict Swift formatting, the SwiftPM warnings-as-errors build and Mac, simulator and unsigned device debug builds passed. The default suite ran 49 of 65 tests. The opt-in network run passed ten more, including 15 rounds at each player count. The read-only library check verified seven local files including five signed histories. The [release simulation](aeroroute.md#starting-offices) reran 3,000 games for each player count. All nine mean asset values and victory shares matched the published table at its displayed precision.
+- Strict Swift formatting, the SwiftPM warnings-as-errors build and Mac, simulator and unsigned device debug builds passed. The default suite ran 49 of 65 tests. The opt-in network run passed ten more, including 15 rounds at each player count. The read-only library check verified seven local files including five signed histories. The [release simulation](aeroroute.md#classic-starting-offices) reran 3,000 games for each player count. All nine mean asset values and victory shares matched the published table at its displayed precision.
 - The rules tests verify the $4, $8 and $6 profits with one, two and three planes, a purchase that leaves service unchanged, changed competition, both seats needed by a transfer, rotating shared demand and a final idle purchase. History tests cover the local player's sealed orders before and after restoration and the absence of those orders on shared screens.
 - Early captures of the short Mac window and iPhone SE showed the lower edge of **Lock plan** clipped. A wide Mac screenshot also caught a truncated amount even though the accessibility value was correct. The map now uses the remaining height after controls and the receipt reserves the width of its amounts.
 - **Mac.** The network-denied local UI test took 59.5 s. Starting without opening the guide, it checked P1, P2 and P3, then put three planes on SIN–BKK. Six filled seats and three empty ones gave $6 instead of $8. Undo restored $8. The four-player UI run took 104.7 s, including a quit with a locked plan, rejoin, another peer dropping out, rematch and joining a new group as P3. The four histories and scores agreed at $365, $444, $446 and $456, code `2B3750`. The second capture showed the full $6 less $2 and $12 less $4 calculations. A final Mac run with extra identity checks passed in 107.6 s (code `D9AA10`). It checked “You · P1 SIN” and $29 in the save list, P1 after rejoining, the player number and fourth place in the same visible result, and P1 in Beijing on rematch.
@@ -279,12 +364,12 @@ Use the [installation procedure](../README.md#install-on-a-physical-iphone-or-ip
 
 ### AeroRoute on three and four physical devices
 
-- Use 0.5 or a compatible later build on every device. Log model, OS, build, Local Network permission, Bluetooth, airplane mode, Wi-Fi association and whether a cable, hotspot, LAN or internet connection is present. Record each invitation, recovery time and unexpected disconnect. Do not record live pairing codes or private saves.
-- First try **Same device** with all radios off. Choose three players, open SIN–BKK, add a plane and lock. Hand off to P2 and check that the previous orders cannot be read. Force quit before P3 plans, then use **Resume** to finish the round. Check the map and bottom controls in portrait, landscape and a narrow window. Check VoiceOver, touch, large text and Reduce Motion.
+- Use 0.6 on every device. Log model, OS, build, Local Network permission, Bluetooth, airplane mode, Wi-Fi association and whether a cable, hotspot, LAN or internet connection is present. Record each invitation, recovery time and unexpected disconnect. Keep live pairing codes and private saves out of the report.
+- First try **Same device** with all radios off. Choose three players. Send P1 to Bangkok from Hong Kong, then hand off to P2. Check that P2 sees the initial 91 passengers and cannot read P1's choice. Have P2 fly Bangkok–Kuala Lumpur. Force quit before P3 plays, then use **Resume** and pass as P3. Expect 85 waiting and scores of $3, $1 and $0. Check the map and bottom controls in portrait, landscape and a narrow window. Check VoiceOver, touch, large text and Reduce Motion.
 - Repeat **Nearby** with two, three and four devices. Include a group of iPhones and a mixed iPhone, iPad and Mac group. Where permitted, put iOS devices in airplane mode and then enable Wi-Fi without joining a network. Use no router, internet, hotspot or cable for the direct test. Disconnect the Mac from any LAN while keeping Wi-Fi enabled. Verify actual association on each device before recording router-free evidence.
 - Have one player invite each other player individually. Decline once, then compare every fresh 12-character code in person and accept only if equal. Check that the group number and seat count agree, and that each device shows a different seat. Start with all intended players present.
-- Lock a plan on one device while another is still drafting. Confirm that only readiness appears elsewhere. Take a guest to the background and check that the whole group pauses. Resume and verify the draft on the still-open device and the locked plan on the returning device. Terminate the first inviter, reopen the same saved game and check the other players recover. Leave the group idle for at least two minutes and record any unsolicited pause.
-- Finish round 15. Compare all asset totals, winner or tie and the six-character result digest. Decline one rematch, then have everyone accept the next. Check that offices rotate and the prior game stays in Resume. Capture actual play time and questions from first-time players, particularly the difference between available cash and total assets.
+- Pass on one device before the others choose. Confirm that only readiness appears elsewhere. Take a guest to the background and check that the whole group pauses. Resume and verify the locked choice on the returning device. Terminate the first inviter, reopen the same saved game and check the other players recover. Leave the group idle for at least two minutes and record any unsolicited pause.
+- In one game, have everyone pass except a player who waits before flying. Confirm that the game continues and a player who passed can fly next. Have everyone pass together with passengers still waiting. In another game seat all 91 passengers. In both, compare the ending reason, ticket fares, airport fees, scores, winners and six-character result digest. Decline one rematch, then have everyone accept the next. Check that all players keep their number and start from Hong Kong, and the prior game stays in Resume. For a Classic save, finish under the old rules and check that a rematch starts the new game. Ask first-time players what the numbers and checkmarks mean and why their score changed when a rival entered.
 
 ### iPad
 

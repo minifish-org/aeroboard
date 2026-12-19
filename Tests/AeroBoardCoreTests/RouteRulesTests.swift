@@ -4,14 +4,14 @@ import XCTest
     @testable import AeroBoardCore
 #endif
 
-final class RouteRulesTests: XCTestCase {
+final class ClassicRouteTests: XCTestCase {
     func testMapAndTwoActionBudget() throws {
         XCTAssertEqual(RouteCity.allCases.count, 12)
         XCTAssertEqual(Set(RouteLine.all.map(\.label)).count, 16)
-        XCTAssertThrowsError(try RouteBoard(count: 1))
-        XCTAssertThrowsError(try RouteBoard(count: 5))
-        XCTAssertThrowsError(try RouteBoard(count: 3, rotation: 3))
-        var board = try RouteBoard(count: 4)
+        XCTAssertThrowsError(try RouteBoard(count: 1, rules: 1))
+        XCTAssertThrowsError(try RouteBoard(count: 5, rules: 1))
+        XCTAssertThrowsError(try RouteBoard(count: 3, rotation: 3, rules: 1))
+        var board = try RouteBoard(count: 4, rules: 1)
         let start = board
         let blue = board.airlines[0]
         XCTAssertEqual(blue.home, .sin)
@@ -35,7 +35,7 @@ final class RouteRulesTests: XCTestCase {
     }
 
     func testSingaporeToBangkokEstimateSeparatesPurchasesAndProfit() throws {
-        var board = try RouteBoard(count: 2)
+        var board = try RouteBoard(count: 2, rules: 1)
         let start = board
         let opening = try board.airlines[0].planning([.open(9)])
         XCTAssertEqual(opening.cash, 17)
@@ -59,7 +59,7 @@ final class RouteRulesTests: XCTestCase {
     }
 
     func testForecastUsesPublicRivalsAndRealConnectingSeats() throws {
-        var board = try RouteBoard(count: 2)
+        var board = try RouteBoard(count: 2, rules: 1)
         try board.settle([[.open(9), .add(9)], [.open(2), .open(4)]])
         try board.settle([[.buy], [.buy]])
         let plan: [RouteAction] = [.open(11), .add(11)]
@@ -78,7 +78,7 @@ final class RouteRulesTests: XCTestCase {
     }
 
     func testForecastRotatesSharedDemandAndSeparatesIdleAircraftFromIncome() throws {
-        var board = try RouteBoard(count: 3)
+        var board = try RouteBoard(count: 3, rules: 1)
         try board.settle([[], [.open(2), .open(4)], [.open(4), .add(4)]])
         try board.settle([[], [.add(4)], []])
         var sales = Set<Int>()
@@ -163,7 +163,7 @@ final class RouteRulesTests: XCTestCase {
     }
 
     func testRoundLimitAndSharedVictory() throws {
-        var board = try RouteBoard(count: 3)
+        var board = try RouteBoard(count: 3, rules: 1)
         for _ in 1...15 {
             XCTAssertFalse(board.finished)
             XCTAssertTrue(board.winners.isEmpty)
@@ -175,14 +175,14 @@ final class RouteRulesTests: XCTestCase {
     }
 
     func testStartingMarkets() throws {
-        let samples = ProcessInfo.processInfo.environment["AEROBOARD_ROUTE_SAMPLES"].flatMap(Int.init) ?? 24
+        let samples = 24
         for count in 2...4 {
             var totals = Array(repeating: 0, count: count)
             var victories = Array(repeating: 0.0, count: count)
             for seed in 0..<samples {
                 let rotation = seed % count
-                var board = try RouteBoard(count: count, rotation: rotation)
-                var player = RouteSampler(seed: UInt64(seed + 1))
+                var board = try RouteBoard(count: count, rotation: rotation, rules: 1)
+                var player = ClassicRouteSampler(seed: UInt64(seed + 1))
                 while !board.finished {
                     let plans = try board.airlines.indices.map { try player.plan(in: board, seat: $0) }
                     try board.settle(plans)
@@ -199,7 +199,7 @@ final class RouteRulesTests: XCTestCase {
                 for i in board.winners { victories[(i + rotation) % count] += 1 / Double(board.winners.count) }
             }
             let means = totals.map { Double($0) / Double(samples) }
-            print("AeroRoute \(samples) × \(count) means \(means) wins \(victories)")
+            print("Classic AeroRoute \(samples) × \(count) means \(means) wins \(victories)")
             XCTAssertLessThan(try XCTUnwrap(means.max()) / XCTUnwrap(means.min()), 1.15)
         }
     }
@@ -207,7 +207,7 @@ final class RouteRulesTests: XCTestCase {
 
 /// Test-only equal-policy opponents. Favor available demand, occasionally
 /// explore a lower-yield connection and use idle planes before buying more.
-struct RouteSampler {
+struct ClassicRouteSampler {
     var seed: UInt64
 
     mutating func roll(_ n: Int) -> Int {

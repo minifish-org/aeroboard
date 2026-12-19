@@ -35,7 +35,7 @@
         };
         A10000000000000000000015 = {
             isa = PBXGroup;
-            children = (A1000000000000000000001A, A1000000000000000000001B, A1000000000000000000001E, A1000000000000000000001F, A1000000000000000000001C, A1000000000000000000001D);
+            children = (A1000000000000000000001A, A1000000000000000000001B, A1000000000000000000001E, A1000000000000000000001F, A1000000000000000000001C, A1000000000000000000001D, A10000000000000000000050, A10000000000000000000051, A10000000000000000000052, A10000000000000000000053, A10000000000000000000058);
             path = apple;
             sourceTree = "<group>";
         };
@@ -95,6 +95,40 @@
             lastKnownFileType = sourcecode.swift;
             path = UITests.swift;
             sourceTree = "<group>";
+        };
+        A10000000000000000000050 = {
+            isa = PBXFileReference;
+            lastKnownFileType = text.xml;
+            path = PrivacyInfo.xcprivacy;
+            sourceTree = "<group>";
+        };
+        A10000000000000000000051 = {
+            isa = PBXFileReference;
+            lastKnownFileType = text.plist.xml;
+            path = "container-migration.plist";
+            sourceTree = "<group>";
+        };
+        A10000000000000000000052 = {
+            isa = PBXFileReference;
+            lastKnownFileType = text.plist.entitlements;
+            path = "AeroBoard-macOS.entitlements";
+            sourceTree = "<group>";
+        };
+        A10000000000000000000053 = {
+            isa = PBXFileReference;
+            lastKnownFileType = text;
+            path = AeroBoard.storekit;
+            sourceTree = "<group>";
+        };
+        A10000000000000000000058 = {
+            isa = PBXFileReference;
+            lastKnownFileType = text;
+            path = Privacy.txt;
+            sourceTree = "<group>";
+        };
+        A10000000000000000000059 = {
+            isa = PBXBuildFile;
+            fileRef = A10000000000000000000058;
         };
         A10000000000000000000029 = {
             isa = XCBuildConfiguration;
@@ -161,12 +195,14 @@
         A10000000000000000000033 = {
             isa = XCBuildConfiguration;
             buildSettings = {
-            PRODUCT_BUNDLE_IDENTIFIER = org.minifish.aeroboard;
+            AEROBOARD_APP_ID = org.minifish.aeroboard;
+            "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphone*]" = "container-migration.plist";
+            PRODUCT_BUNDLE_IDENTIFIER = "$(AEROBOARD_APP_ID)";
             PRODUCT_NAME = "$(TARGET_NAME)";
             INFOPLIST_FILE = apple/Info.plist;
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-            CURRENT_PROJECT_VERSION = 7;
-            MARKETING_VERSION = 0.5.0;
+            CURRENT_PROJECT_VERSION = 9;
+            MARKETING_VERSION = 1.0;
             CODE_SIGN_STYLE = Automatic;
             ENABLE_DEBUG_DYLIB = NO;
             SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -179,12 +215,14 @@
         A10000000000000000000034 = {
             isa = XCBuildConfiguration;
             buildSettings = {
+            "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "apple/AeroBoard-macOS.entitlements";
+            "EXCLUDED_SOURCE_FILE_NAMES[sdk=iphone*]" = "container-migration.plist";
             PRODUCT_BUNDLE_IDENTIFIER = org.minifish.aeroboard;
             PRODUCT_NAME = "$(TARGET_NAME)";
             INFOPLIST_FILE = apple/Info.plist;
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-            CURRENT_PROJECT_VERSION = 7;
-            MARKETING_VERSION = 0.5.0;
+            CURRENT_PROJECT_VERSION = 9;
+            MARKETING_VERSION = 1.0;
             CODE_SIGN_STYLE = Automatic;
             ENABLE_DEBUG_DYLIB = NO;
             SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -253,7 +291,7 @@
         A10000000000000000000006 = {
             isa = PBXNativeTarget;
             buildConfigurationList = A1000000000000000000003C;
-            buildPhases = (A1000000000000000000004E);
+            buildPhases = (A1000000000000000000004E, A10000000000000000000056);
             buildRules = ();
             dependencies = ();
             fileSystemSynchronizedGroups = (A10000000000000000000019, A10000000000000000000016);
@@ -266,6 +304,7 @@
             isa = XCBuildConfiguration;
             buildSettings = {
             PRODUCT_BUNDLE_IDENTIFIER = org.minifish.aeroboard.coretests;
+            TEST_HOST = "$(AEROBOARD_TEST_HOST)";
             PRODUCT_NAME = "$(TARGET_NAME)";
             GENERATE_INFOPLIST_FILE = YES;
             SUPPORTED_PLATFORMS = "iphonesimulator macosx";
@@ -310,10 +349,18 @@
             isa = PBXBuildFile;
             fileRef = A1000000000000000000001F;
         };
+        A10000000000000000000054 = {
+            isa = PBXBuildFile;
+            fileRef = A10000000000000000000050;
+        };
+        A10000000000000000000055 = {
+            isa = PBXBuildFile;
+            fileRef = A10000000000000000000051;
+        };
         A10000000000000000000047 = {
             isa = PBXResourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A10000000000000000000048, A10000000000000000000049, A1000000000000000000004A, A1000000000000000000004D);
+            files = (A10000000000000000000048, A10000000000000000000049, A1000000000000000000004A, A1000000000000000000004D, A10000000000000000000054, A10000000000000000000055, A10000000000000000000059);
             runOnlyForDeploymentPostprocessing = 0;
         };
         A1000000000000000000004C = {
@@ -325,6 +372,16 @@
             buildActionMask = 2147483647;
             files = (A1000000000000000000004C);
             runOnlyForDeploymentPostprocessing = 0;
+        };
+        A10000000000000000000056 = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A10000000000000000000057);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A10000000000000000000057 = {
+            isa = PBXBuildFile;
+            fileRef = A10000000000000000000053;
         };
         A1000000000000000000004E = {
             isa = PBXSourcesBuildPhase;
