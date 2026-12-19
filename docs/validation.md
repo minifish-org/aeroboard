@@ -1,5 +1,44 @@
 # AeroBoard validation
 
+## AeroBoard 1.0 (11) · Shared Nearby lobby
+
+19 December 2026, Singapore time. We used the existing iPhone 18 Pro simulator on iOS 27.2 and independent Swift clients on the same M4 MacBook Air running macOS 27.2.1, Xcode 27.2 and Swift 6.4.2. The simulator and desktop UI tests used the isolated test app with per-test saves. Local Network access was available. We made no changes to radio settings and did not measure Bluetooth state.
+
+### Reversi entry to an AeroRoute invitation
+
+1. Run `scripts/test-ios.sh lobby`. The free guest stays on the initial Reversi cover and opens **Nearby**. The Mac client selects AeroRoute and invites the guest by the temporary name. The guest can see the inviter in the shared list. Check the invitation title **AeroRoute**, the inviter’s name, all 12 code characters and **Decline** before joining.
+2. Compare both codes, choose **Accept & verify** on the guest and confirm on the Mac. The guest sees **You · P2** and waits for the other person to start. The guest never needs the purchase sheet or the AeroRoute home tab.
+3. The Mac passed and P2 flew Hong Kong–Bangkok. The board showed round 2, P2 $3 and 88 waiting. The test compared both saved histories and the board. The single new mobile save was AeroRoute. Game `81EC` agreed at `8859B1`. After adding the shared game picker and rejecting stale invitation buttons, we repeated the test. Game `F7ED` agreed at `EEF072`. The two runs took 24.0 and 19.9 seconds including XCTest and app startup, excluding compilation.
+
+### Group and compatibility checks
+
+- `scripts/test-ios.sh route` switched the outgoing game three times while retaining the same name. The UI invited three different clients waiting from Reversi, Fleet Duel and AeroRoute. The group recovered a submitted choice after the inviter quit and relaunched, paused for another guest and resumed. All four signed histories agreed at `4C7C3C`, with scores $2.67, $7.67, $7.67 and $15. After the rematch the app relaunched with free access, entered Nearby from Reversi, joined an existing group as P3 and flew the first round of game `C004`.
+- An initial three-player run lost the second invitation when the TLS connection arrived before the inviter’s new Bonjour record. The listener now waits briefly for that exact fingerprint and rejects an unresolved request. The rerun finished 17 rounds with matching histories. The organizer can invite the next guest while remaining unavailable as an opponent.
+- The simulator `access` and `home` tests passed. The `fleet` test declined an invitation, swapped the paid and guest roles, resumed after interruption and verified the same result after 21 shots. The earlier simulator guest’s `A3F8` save replayed successfully and its file hash was unchanged.
+- `scripts/test-ios.sh nearby` resumed Reversi three times at move 2 and verified the rematch and independent AI copy. From activation or the Resume marker to the Mac peer reporting connected took 2.01, 2.32 and 1.26 seconds. These measurements include UI automation. Both clients agreed after 62 actions, Black 19 and White 45.
+- The Swift engine tests exercised all nine combinations of a guest’s Home game and an inviter’s choice. They also checked crossed invitations to different games, stale buttons, cancellation, an organizer leaving, access changes, recovery isolation and a partial frame spanning the handoff to AeroRoute. Strict Swift formatting, the warnings-as-errors build and all three `scripts/apple.sh` builds passed. The generic iOS device build was unsigned.
+- For the optional read-only save check, resolve the simulator data directory with `xcrun simctl get_app_container booted org.minifish.aeroboard.testing data` after the final simulator installation. One run used a directory resolved before a concurrent installation and found zero games. Re-resolving the container and using the same test profile found the original signed save. Run the compatibility check without reinstalling the app during the check.
+- The final `AEROBOARD_NETWORK_TESTS=1 AEROBOARD_VERIFY_LIBRARY="$folder" swift test --scratch-path .build/lobby/Checked -j 2 -Xswiftc -warnings-as-errors` run used that profile as `$folder`. Of 93 cases, 87 passed, including 18 network cases, and six required separate UI runners. There were zero failures in 113.0 seconds. All four simulator peer cases passed via `scripts/test-ios.sh` above. Both desktop peer cases passed in the release checks below.
+
+### Release checks
+
+- The Mac was locked during the first attempts to run the desktop UI tests. In an unlocked session, `scripts/test-mac.sh home` and `scripts/test-mac.sh access` both passed. `scripts/test-mac.sh route` took 76.0 seconds. The desktop UI and three clients agreed at `22514E` with the same four scores as the simulator run. `scripts/test-mac.sh fleet` took 84.8 seconds and both clients verified the result after 21 shots.
+- `scripts/test-ios.sh checkout` passed on the same simulator, including local StoreKit purchase, relaunch, restore, pending approval and refund. The UI checkout took 20.1 seconds. These tests use the Xcode catalog.
+- A repeat of `scripts/test-ios.sh lobby` on build 11 passed in 24.0 seconds. The free Reversi guest joined AeroRoute game `8060` as P2. Both saved histories agreed at `139AD8` after round one. The previous simulator save for `A3F8` retained its original SHA-256 checksum.
+- Both Release archives passed signature verification. We checked the app identifier, version, Bonjour service, bundled privacy files, absence of test switches and local StoreKit catalog, iPhone and iPad support, and Mac sandbox and network entitlements. The first Mac export failed validation with 90255. With a `077` mask, the signature file `_CodeSignature/CodeResources` had mode `600`. We rebuilt in a private directory using the standard `022` mask and verified that all packaged files were readable, including the signature at `644`.
+
+### Internal TestFlight
+
+Xcode uploaded the universal iOS build at 22:22:47 and the macOS build at 22:24:59. After processing, we completed the encryption questionnaire for each build using the existing Apple system frameworks answer. We added each build to **AeroBoard Internal** manually. At 22:26 App Store Connect showed **Testing** for 1.0 (11) on both iOS and macOS. The group had one tester and six builds. We did not submit an external beta or public review.
+
+At 22:27 the Mac updated from build 10 to 11 through TestFlight. We verified the installed app's TestFlight Beta Distribution signature, receipt, sandbox and network entitlements. Its executable UUIDs matched the Mac archive. All ten **Resume** entries retained the same order, progress and scores. Opening Fleet Duel `A3F8` showed the same 8–9 result, 26 shots and `9A9590`. We did not open unfinished games.
+
+At 22:29 we paired the installed Mac beta with an isolated free iPhone simulator build. The simulator opened Reversi → Nearby. The Mac entered from Fleet Duel and selected AeroRoute in the lobby without changing its temporary name. Both screens showed AeroRoute and the same 12 characters. After confirmation, the Mac showed P1 and **Start with 2 players**. The simulator showed P2 with the same group code and no purchase prompt. The first Mac roster sample still offered the guest's previous name. It disappeared by the next sample, about three seconds later, and the group stayed at two players. We left before starting a new match. The Mac returned to the shared lobby and all ten saved game summaries still matched.
+
+### Remaining checks
+
+Cross-game invitations between separate physical devices remain unverified. Install build 11 or later on every device. Repeat the Reversi-to-AeroRoute case on two iPhones, then on iPhone and Mac, with airplane mode on the phones, Wi-Fi enabled and no joined network or hotspot. Record Bluetooth and permission state, then interrupt and recover a full game. Check iPad rotation and three- and four-device groups separately. Same-Mac and simulator results do not establish router-free operation.
+
 ## AeroBoard 1.0 (10) · Nearby refresh and Mac recovery
 
 19 December 2026, Singapore time. M4 MacBook Air running macOS 27.2.1, Xcode 27.2 and Swift 6.4.2. We reproduced the brief appearance of this Mac's own name in [build 9](#fleet-duel-with-a-free-iphone-guest) and checked the eight games missing from its library.
@@ -30,6 +69,14 @@ In the installed Mac beta, open **Fleet Duel → Nearby**, note the temporary na
 - `AEROBOARD_NETWORK_TESTS=1 AEROBOARD_VERIFY_LIBRARY="$HOME/Library/Application Support/org.minifish.aeroboard/Matches" swift test -j 2 -Xswiftc -warnings-as-errors` ran in 96.6 seconds. Of 87 cases, 82 passed, including 15 network cases. The five cases requiring UI runners were skipped in this invocation and passed separately via the [UI scripts](../README.md#verification).
 - The seven Mac and eight iOS script runs covered Home, guest access, offline Reversi, Same device, import, the three Nearby games and the isolated StoreKit purchase and refund. We reused one iPhone 18 Pro simulator on iOS 27.2. Each Fleet Duel run verified 21 shots on both clients. Each AeroRoute UI agreed with three independent clients on the same scores. The final codes were `0FA30E` on the Mac run and `9A6FCF` on the simulator run.
 - The first `scripts/test-ios.sh nearby` run captured the opening position at move 0 after tapping C4, then compared an empty set of legal moves against move 2 after reconnect. The UI test now waits for the second move's receipt and checks the receipt and all four legal targets after each interruption. The rerun passed after backgrounding and two cold starts. From the test's Resume or activation marker to the peer reporting connected took 1.65, 1.38 and 1.77 seconds, excluding cold launch and navigation. Both clients agreed after 62 actions, Black 19 and White 45. The test also verified a rematch and a separate AI continuation. This change affected only the test runner.
+
+### Mac TestFlight and a free simulator guest
+
+On 19 December 2026 at 21:43–21:46 Singapore time, the installed Mac TestFlight build 1.0 (10) played a full Fleet Duel against the existing iPhone 18 Pro simulator on iOS 27.2. The isolated simulator app was built from `6c214ad`. The 40 recorded build inputs matched the archives. A temporary XCTest drove the guest's SwiftUI controls with the free role throughout, including after relaunch. The Mac used its regular controls. Both clients used the production Nearby transport. This run used a single Mac with Local Network available, without changing radio settings or testing a physical phone.
+
+1. Choose **Fleet Duel → Nearby** on Mac and **Fleet Duel → Join Nearby** on the guest. Refresh the Mac, then the guest, with **Search again with a new name**. The Mac kept the guest visible after its own refresh. After the guest refreshed, both names had the same bird prefix and different suffixes. Only the guest's current name appeared as an invitation target. Compare all 12 characters and accept on both screens.
+2. Shuffle, lock both fleets and alternate shots. After shot 5, quit the simulator app completely while it is the guest's turn. The Mac paused at **5 shots · 33B856**. Relaunch the guest and select **Resume → A3F8**. The guest's screenshots before and after recovery were byte-identical. XCTest observed the enabled target grid about 2.4 seconds after tapping the saved game, including UI automation. The guest fired the next shot without another invitation or purchase.
+3. Both sides finished with **26 shots · 9A9590**, guest 9 and Mac 8. The guest encountered no purchase prompt. Its signed save passed read-only replay. On Mac, **Resume** listed the new game first and the original nine in unchanged order. Reopening the completed game offline showed the same result.
 
 ### Physical checks still open for build 10
 

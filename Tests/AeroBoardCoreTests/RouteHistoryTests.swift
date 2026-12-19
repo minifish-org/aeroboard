@@ -178,6 +178,11 @@ final class RouteHistoryTests: XCTestCase {
         XCTAssertLessThan(frame.count, Frames.routeLimit)
         var ordinary = Frames()
         XCTAssertThrowsError(try ordinary.push(frame.prefix(4)))
+        var lobby = Frames()
+        let consent = try Frames.encode(.route(.verified))
+        XCTAssertEqual(try lobby.push(consent + frame.prefix(2)), [.route(.verified)])
+        lobby.allowRouteHistory()
+        XCTAssertEqual(try lobby.push(frame.dropFirst(2)), [message])
         var reader = Frames(routeGroup: true)
         var messages: [Message] = []
         for byte in frame { messages += try reader.push(Data([byte])) }

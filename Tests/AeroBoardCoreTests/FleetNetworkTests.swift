@@ -27,16 +27,16 @@ final class FleetNetworkTests: XCTestCase {
             a.close()
             b.close()
         }
-        a.send(.fleetDuel)
-        b.send(.fleetDuel)
+        a.send(.nearby(.fleet))
+        b.send(.nearby(.fleet))
         let token = try a.find(XCTUnwrap(b.lobby(.browsing).name))
-        a.send(.invite(token))
+        a.send(.invite(.fleet, token))
         // Access changes and commands use the same serial queue. This checks
         // the result of the earlier command without timing a network timeout.
         a.updateAccess(.full)
         let ready = try a.wait("Unlocked while browsing") { $0.access == .full }
         XCTAssertEqual(ready.nearby?.state, .browsing)
-        a.send(.invite(token))
+        a.send(.invite(.fleet, token))
         _ = try b.lobby(.comparing)
         a.updateAccess(.free)
         _ = try a.wait("Withdraw unconfirmed invite") { $0.access == .free && $0.nearby == nil }

@@ -6,6 +6,27 @@ import XCTest
 #endif
 
 final class TransportTests: XCTestCase {
+    func testSharedLobbyExcludesOlderSearchesAndRecovery() throws {
+        let key = SigningKey()
+        let lobby = Peer(certificate: .randomID(), pin: key.pin, scope: .lobby)
+        let group = Peer(certificate: .randomID(), pin: key.pin, scope: .assembling)
+        XCTAssertEqual(Peer.Scope.lobby.discover(lobby.name), lobby)
+        XCTAssertEqual(Peer.Scope.lobby.discover(group.name), group)
+        XCTAssertEqual(Peer.Scope.assembling.discover(lobby.name), lobby)
+        XCTAssertNil(Peer.Scope.assembling.discover(group.name))
+        XCTAssertEqual(Peer.choices([group, lobby]).map(\.token), [lobby.name])
+        for prefix in ["p2-", "f2-", "a3-"] {
+            XCTAssertNil(Peer.Scope.lobby.discover(prefix + lobby.name.dropFirst(3)))
+        }
+        for scope in [Peer.Scope.resumeReversi, .resumeFleet(.randomID()), .resumeRoute(.randomID() + key.pin)] {
+            let saved = Peer(certificate: .randomID(), pin: key.pin, scope: scope)
+            XCTAssertNil(Peer.Scope.lobby.discover(saved.name))
+            XCTAssertNil(scope.discover(lobby.name))
+            XCTAssertNil(scope.discover(group.name))
+            XCTAssertEqual(scope.discover(saved.name), saved)
+        }
+    }
+
     func testEachSplitAndCoalescing() throws {
         let messages: [Message] = [.ping, .invite(Setup(players: [SigningKey().pin, SigningKey().pin])), .leave]
         let data = try messages.reduce(into: Data()) { $0.append(try Frames.encode($1)) }
@@ -65,9 +86,9 @@ final class TransportTests: XCTestCase {
         let another = Peer(certificate: second.certificate, pin: alice.pin, scope: .resumeReversi)
         XCTAssertEqual(Peer(name: peer.name, scope: .resumeReversi), peer)
         XCTAssertEqual(peer.name.utf8.count, 63)
-        XCTAssertNil(Peer(name: peer.name, scope: .reversi))
+        XCTAssertNil(Peer(name: peer.name, scope: .lobby))
         XCTAssertNil(Peer(name: peer.name + "x", scope: .resumeReversi))
-        XCTAssertNil(Peer(name: "p1-" + String(repeating: "a", count: 60), scope: .reversi))
+        XCTAssertNil(Peer(name: "p1-" + String(repeating: "a", count: 60), scope: .lobby))
         XCTAssertFalse(peer.matches(bob.pin))
         XCTAssertNotEqual(peer.prefersOutgoing(to: another), another.prefersOutgoing(to: peer))
         let proof = try Proof(key: alice, peer: peer, binding: binding)
@@ -81,10 +102,10 @@ final class TransportTests: XCTestCase {
     }
 
     func testDuplicateLabelsAndDisappearingPeers() throws {
-        let alice = Peer(certificate: .randomID(), pin: SigningKey().pin, scope: .reversi)
+        let alice = Peer(certificate: .randomID(), pin: SigningKey().pin, scope: .lobby)
         var next = Array(alice.name.utf8)
         next[8] = next[8] == 97 ? 98 : 97
-        let clone = try XCTUnwrap(Peer(name: String(decoding: next, as: UTF8.self), scope: .reversi))
+        let clone = try XCTUnwrap(Peer(name: String(decoding: next, as: UTF8.self), scope: .lobby))
         XCTAssertNotEqual(alice.name, clone.name)
         XCTAssertEqual(alice.label, clone.label)
         let duplicate = Peer.choices([alice, clone])
@@ -95,7 +116,7 @@ final class TransportTests: XCTestCase {
 
         let history = Radio.LocalServices()
         _ = history.register(alice)
-        let fresh = Peer(certificate: .randomID(), pin: SigningKey().pin, scope: .reversi)
+        let fresh = Peer(certificate: .randomID(), pin: SigningKey().pin, scope: .lobby)
         let excluded = history.register(fresh)
         XCTAssertTrue(excluded.contains(alice.name))
         XCTAssertTrue(excluded.contains(fresh.name))

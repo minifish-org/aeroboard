@@ -2,7 +2,7 @@ AeroBoard privacy policy
 Effective 19 December 2026. AeroBoard has no player accounts, advertising, tracking or third-party analytics. We do not receive your match history or operate a game server.
 
 Playing nearby
-When you choose Nearby, Join Nearby or reconnect to a shared game, AeroBoard uses local Wi-Fi. It advertises a temporary name and identifiers to find other players. Players compare a code before a new match. The devices exchange public keys, game actions and results over encrypted connections. Fleet Duel reveals both fleets at the end for verification. Your private keys stay on your device.
+When you open Nearby or reconnect to a shared game, AeroBoard uses local Wi-Fi. It advertises a temporary name and identifiers to find other players. Players compare a code before a new match. The devices exchange public keys, game actions and results over encrypted connections. Fleet Duel reveals both fleets at the end for verification. Your private keys stay on your device.
 
 Your choices
 Leave the table to stop discovery and play. You can turn off Local Network access in system settings. Solo and same-device games work without this permission.

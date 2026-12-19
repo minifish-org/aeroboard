@@ -14,11 +14,13 @@ Three tabletop games for iPhone, iPad and Mac. Play with the people next to you 
 
 To buy or restore on iPhone or iPad, open **Fleet Duel** or **AeroRoute**, choose **Unlock both games**, then choose **Buy once** or **Restore purchases**. Use the same Apple Account when restoring. Initial purchase and explicit restore require the App Store. Reversi, guest play and reopening saved games do not wait for the store.
 
-**Use 0.6 or later on every AeroRoute device.** Native iPad support and same-device Reversi start in 0.4. Fleet Duel requires at least 0.3 on both devices. For Reversi, versions 0.2 through 1.0 share protocol 2 and can read the original version 1 games, including their signed histories and pairing keys. Version 0.1 used a different handshake. Read the [migration notes](#existing-games) before downgrading. See [validation](docs/validation.md) for the limits of the current physical-device evidence.
+**Use 1.0 (11) or later on every device for the shared Nearby lobby.** TestFlight 1.0 (10) and earlier use separate searches. Saved matches keep their existing recovery protocol. Native iPad support and same-device Reversi start in 0.4. Reversi versions 0.2 through 1.0 share protocol 2 and can read the original version 1 games, including their signed histories and pairing keys. Version 0.1 used a different handshake. Read the [migration notes](#existing-games) before downgrading. See [validation](docs/validation.md) for the limits of the current physical-device evidence.
 
 ## Play
 
-For a local game, select **Same device** in Reversi or AeroRoute, or **Play AI** in Reversi. Local games need no network permission. To play on separate devices, choose the same game, turn on Wi-Fi, open **Nearby** or **Join Nearby** and grant Local Network access. Invite the temporary name shown on the other screen. Compare all 12 characters in person and confirm on both screens. Decline if any differ. Each game has its own list of players.
+For a local game, select **Same device** in Reversi or AeroRoute, or **Play AI** in Reversi. Local games need no network permission.
+
+To play on separate devices, turn on Wi-Fi, open **Nearby** from any game and allow Local Network access. Keep the lobby open. The person inviting chooses the game and selects a friend's temporary name. The game selected on Home is the default for outgoing invitations. For example, a friend waiting in **Reversi → Nearby** can accept an **AeroRoute** invitation for free. Check the game and all 12 code characters in person. Confirm on both screens or decline if anything differs.
 
 All three games save automatically. Open **Resume** on the device you played on. For Nearby, choose the same four-character game on all devices. Leave the game open during an interruption. If recovery times out, choose **Reconnect**. A finished game opens offline. Choose **Rematch** while connected to play another game.
 
@@ -26,7 +28,7 @@ iPad and Mac share the same layouts. In a wide window the home screen places the
 
 ### AeroRoute
 
-- Choose **Same device** and a player count, or open **Nearby** or **Join Nearby** on each of two to four devices. One person invites the others individually. Both people verify the pairing code each time. Compare the group code and player count, then the inviter taps **Start with … players**. Keep that device in the game.
+- Choose **Same device** and a player count, or open **Nearby** on each of two to four devices. One person invites the others individually to AeroRoute. Both people verify the pairing code each time. Compare the group code and player count, then the inviter taps **Start with … players**. Keep that device in the game.
 - Look for **You · P1** or your own number. Every player starts in Hong Kong. Select a number on the map to preview a flight. Each number is a count of people still waiting. A checkmark means everyone on that route has a seat.
 - Choose **Send plane**, **Add plane** or **Compete** to submit one flight, or **Pass** to sit out this round. No plane is saved for later. You can fly again next round. On a shared device, hand it over before the next person taps **Start turn**. Choices take effect together.
 - One plane has three seats. A ticket is worth $2. Start with Hong Kong–Bangkok to see $6 in new fares minus the $3 Bangkok airport. You can open either or both airports on any line with waiting passengers. Once full, you can join only if you already have both airports and no flight on the line. Fares are shared in proportion to planes. The preview assumes no other airline changes this route.
@@ -113,13 +115,14 @@ scripts/test-ios.sh access
 scripts/test-ios.sh checkout
 scripts/test-ios.sh home
 scripts/test-ios.sh
+scripts/test-ios.sh lobby
 scripts/test-ios.sh nearby
 scripts/test-ios.sh fleet
 scripts/test-ios.sh route-local
 scripts/test-ios.sh route
 ```
 
-Use an iPad destination for rotation checks during local play, aim and fleet review. The Nearby suites run additional players on the Mac and compare every saved history. They only need one simulator.
+Run `scripts/test-ios.sh lobby` for the short cross-game test. A free simulator guest opens Nearby from Reversi, accepts AeroRoute from a Mac client and sends a plane. The test compares both saved histories after round one. Use an iPad destination for rotation checks during local play, aim and fleet review. The Nearby suites run additional players on the Mac and need only one simulator.
 
 The **Purchases** scheme uses [a local StoreKit catalog](apple/AeroBoard.storekit). Use **AeroBoard** for ordinary development, App Store sandbox testing and archives. `scripts/test-ios.sh purchase` exercises signed test transactions in the isolated app host. `checkout` also taps the real SwiftUI purchase button, relaunches the test app and refunds that transaction. Run the StoreKit tests sequentially. See [access and recovery](docs/nearby.md#who-can-start-a-game).
 

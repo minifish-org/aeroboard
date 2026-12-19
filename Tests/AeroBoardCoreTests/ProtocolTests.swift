@@ -71,6 +71,31 @@ private final class Endpoint {
 }
 
 final class ProtocolTests: XCTestCase {
+    func testFirstInvitationBindsGameUntilBothVerify() throws {
+        let inviter = SigningKey()
+        let guest = SigningKey()
+        let a = try Endpoint(inviter, guest, kind: .route)
+        let b = try Endpoint(guest, inviter, kind: .reversi)
+        let invite = try XCTUnwrap(a.open(outgoing: true))
+        XCTAssertNil(try b.open(outgoing: false))
+        XCTAssertThrowsError(try b.receive(.route(.verified)))
+        XCTAssertThrowsError(try b.receive(.route(.invite(rules: 0))))
+        XCTAssertEqual(b.session.kind, .reversi)
+        XCTAssertNil(try b.receive(invite))
+        XCTAssertEqual(b.session.kind, .route)
+        XCTAssertThrowsError(try b.receive(.invite(Setup(players: [inviter.pin, guest.pin]))))
+        XCTAssertThrowsError(try b.receive(.fleetInvite(FleetSetup(players: [inviter.pin, guest.pin]))))
+        XCTAssertThrowsError(try b.receive(.verified(Stamp(id: .randomID(), seq: 0, digest: []))))
+        XCTAssertNil(try b.receive(XCTUnwrap(a.confirm().first)))
+        XCTAssertEqual(b.session.phase, .verify(incoming: true, confirmed: false))
+        XCTAssertThrowsError(try a.confirm())
+        XCTAssertNil(try a.receive(XCTUnwrap(b.confirm().first)))
+        XCTAssertEqual(a.session.phase, .joinedRoute(inviter: true))
+        XCTAssertEqual(b.session.phase, .joinedRoute(inviter: false))
+        XCTAssertTrue(try a.store.list().games.isEmpty)
+        XCTAssertTrue(try b.store.list().games.isEmpty)
+    }
+
     private func pair(accepted: Bool = true, kind: GameKind = .reversi) throws -> (Endpoint, Endpoint) {
         let black = SigningKey()
         let white = SigningKey()

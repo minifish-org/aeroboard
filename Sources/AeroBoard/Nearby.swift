@@ -7,7 +7,7 @@ struct NearbyPage: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Header(title: game.screen.kind.rawValue)
+            Header(title: game.screen.route == nil || lobby.state == .comparing ? "Nearby" : "AeroRoute")
             ScrollView {
                 VStack(spacing: 18) {
                     if !note.isEmpty { Notice(text: note) }
@@ -80,42 +80,67 @@ struct NearbyPage: View {
 
     @ViewBuilder private var players: some View {
         let name = lobby.name ?? ""
-        VStack(spacing: 7) {
-            Image(systemName: "person.2.wave.2.fill").font(.system(size: 32))
+        let group = game.screen.route != nil
+        VStack(spacing: 6) {
+            if !group { Image(systemName: "person.2.wave.2.fill").font(.system(size: 28)) }
             Text("Your nearby name").font(.label(15))
-            Text(name).font(.display(28))
+            Text(name).font(.display(group ? 22 : 28))
                 .accessibilityIdentifier("Nearby name")
                 .accessibilityLabel(name)
+            if !group {
+                Text("Join any game for free by invitation.")
+                    .font(.system(size: 15)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .foregroundStyle(Color.pine)
-        .padding(.vertical, 21)
+        .padding(.vertical, group ? 10 : 18)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .background(Color.mint, in: .rect(cornerRadius: 21))
-        if game.screen.access.canStart(game.screen.kind) {
-            invitations
-        } else {
-            Text("Waiting for an invitation").font(.display(22))
-                .accessibilityIdentifier("Waiting for invitation")
-            Text(
-                "Keep this screen open. Ask your friend to choose \(game.screen.kind.rawValue) → Nearby and invite \(name). You can join for free."
-            )
-            .font(.system(size: 16)).multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-        }
+        if !group { invitationChoice }
+        invitations
+        Text("Open Nearby from any game. Turn on Wi-Fi and allow Local Network access on each device.")
+            .font(.system(size: 15)).foregroundStyle(Color.mutedInk)
+            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         ActionButton(title: "Search again with a new name", symbol: "arrow.clockwise", primary: false) {
             game.send(.reconnect)
         }
     }
 
+    @ViewBuilder private var invitationChoice: some View {
+        if game.screen.access == .full {
+            VStack(spacing: 8) {
+                Text("Send invitations for").font(.label(16))
+                GamePicker(selected: game.screen.kind) { game.send(.nearby($0)) }
+            }
+        } else if game.screen.kind == .reversi {
+            Text("Invite to Reversi").font(.display(22))
+        } else {
+            VStack(spacing: 6) {
+                Text("Waiting for an invitation").font(.display(22))
+                    .accessibilityIdentifier("Waiting for invitation")
+                Text("Ask a friend to invite your nearby name.")
+                    .font(.system(size: 16))
+                Button("Switch to Reversi to invite") { game.send(.nearby(.reversi)) }
+                    .font(.label(15)).frame(minHeight: 44)
+            }
+        }
+    }
+
     @ViewBuilder private var invitations: some View {
-        Text(instructions).font(.system(size: 16))
-            .fixedSize(horizontal: false, vertical: true)
+        let kind = game.screen.kind
         Text("Players nearby").font(.display(21)).frame(maxWidth: .infinity, alignment: .leading)
         if let peers = lobby.peers, !peers.isEmpty {
             ForEach(peers, id: \.label) { player in
-                if let token = player.token {
+                if !game.screen.access.canStart(game.screen.kind) {
+                    Text(player.label).font(.label(17))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(18)
+                        .background(Color.card, in: .rect(cornerRadius: 16))
+                } else if let token = player.token {
                     Button {
-                        game.send(.invite(token))
+                        game.send(.invite(kind, token))
                     } label: {
                         HStack {
                             Text(player.label).font(.label(17))
@@ -136,19 +161,8 @@ struct NearbyPage: View {
                 }
             }
         } else {
-            Text("Looking for \(game.screen.kind.rawValue) players…")
+            Text("Looking for players…")
                 .font(.label(16)).foregroundStyle(Color.mutedInk)
-        }
-    }
-
-    private var instructions: String {
-        switch game.screen.kind {
-        case .reversi:
-            "Open Reversi → Nearby on both devices. Turn on Wi-Fi, allow Local Network access and choose the name on the other screen."
-        case .fleet:
-            "Your friend can play free. Have them choose Fleet Duel → Join Nearby or Nearby. Turn on Wi-Fi, allow Local Network access and invite their name below."
-        case .route:
-            "Friends can play free. Have them choose AeroRoute → Join Nearby or Nearby. Turn on Wi-Fi and allow Local Network access. Invite one player at a time."
         }
     }
 
@@ -157,6 +171,8 @@ struct NearbyPage: View {
         Image(systemName: "lock.shield.fill")
             .font(.system(size: 38)).foregroundStyle(Color.pine)
         VStack(spacing: 5) {
+            Text(game.screen.kind.rawValue).font(.display(30))
+                .accessibilityIdentifier("Invitation game")
             Text(incoming ? "Invitation from" : "Inviting").font(.label(16)).foregroundStyle(Color.mutedInk)
             Text(lobby.name ?? "").font(.display(26))
         }

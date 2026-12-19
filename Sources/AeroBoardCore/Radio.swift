@@ -68,11 +68,12 @@ final class Radio: @unchecked Sendable {
     let me: Peer
     let key: SigningKey
     private let expected: Bytes?
-    private let emit: (Event) -> Void
+    private var emit: (Event) -> Void
     private var browser: NWBrowser?
     private var listener: NWListener?
     private var timer: DispatchSourceTimer?
     private var endpoints: [Peer: NWEndpoint] = [:]
+    private var verifying: [(certificate: Bytes, deadline: TimeInterval, complete: (Bool) -> Void)] = []
     private var links: [UUID: Link] = [:]
     private var selected: UUID?
     private var paired = false
@@ -80,17 +81,23 @@ final class Radio: @unchecked Sendable {
     private let started = ProcessInfo.processInfo.systemUptime
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var chosen: Peer? { selected.flatMap { links[$0]?.peer } }
+    var outgoing: Bool { selected.flatMap { links[$0]?.outgoing } == true }
     var players: [Player] { Peer.choices(Array(endpoints.keys)) }
 
-    convenience init(queue: DispatchQueue, kind: GameKind, saved: GameRecord?, emit: @escaping (Event) -> Void) throws {
-        if let saved, saved.key == nil || saved.kind != kind { throw GameError.illegal }
+    convenience init(
+        queue: DispatchQueue, saved: GameRecord?, coordinator: SigningKey?, emit: @escaping (Event) -> Void
+    ) throws {
+        if let saved, saved.key == nil || coordinator != nil { throw GameError.illegal }
         let scope: Peer.Scope
-        switch kind {
-        case .reversi: scope = saved == nil ? .reversi : .resumeReversi
-        case .fleet: scope = saved.map { .resumeFleet($0.stamp.id) } ?? .fleet
+        switch saved {
+        case nil: scope = coordinator == nil ? .lobby : .assembling
+        case .reversi: scope = .resumeReversi
+        case .fleet(let game): scope = .resumeFleet(game.stamp.id)
         case .route: throw GameError.illegal
         }
-        try self.init(queue: queue, key: saved?.key ?? SigningKey(), expected: saved?.peer, scope: scope, emit: emit)
+        try self.init(
+            queue: queue, key: saved?.key ?? coordinator ?? SigningKey(), expected: saved?.peer, scope: scope,
+            emit: emit)
     }
 
     init(queue: DispatchQueue, key: SigningKey, expected: Bytes?, scope: Peer.Scope, emit: @escaping (Event) -> Void)
@@ -106,9 +113,13 @@ final class Radio: @unchecked Sendable {
 
     func start(localServices: LocalServices) throws {
         dispatchPrecondition(condition: .onQueue(queue))
-        let parameters = identity.parameters(queue: queue) { [weak self] fingerprint in
-            guard let self else { return false }
-            return self.peer(for: fingerprint) != nil
+        let parameters = identity.parameters(queue: queue) { [weak self] fingerprint, complete in
+            guard let self, self.browser != nil else { return complete(false) }
+            if self.peer(for: fingerprint) != nil { return complete(true) }
+            // A new inviter may see us before Bonjour delivers their service
+            // to us. Wait for that exact certificate, never a display name.
+            guard self.chosen == nil, self.verifying.count < 4 else { return complete(false) }
+            self.verifying.append((fingerprint, self.now + 3, complete))
         }
         let listener = try NWListener(using: parameters)
         self.listener = listener
@@ -116,7 +127,7 @@ final class Radio: @unchecked Sendable {
         advertisement.noAutoRename = true
         listener.service = advertisement
         listener.newConnectionHandler = { [weak self] connection in
-            guard let self, self.listener != nil, self.links.count < 4 else {
+            guard let self, self.listener != nil, self.me.scope != .assembling, self.links.count < 4 else {
                 connection.cancel()
                 return
             }
@@ -146,7 +157,7 @@ final class Radio: @unchecked Sendable {
             var found: [Peer: NWEndpoint] = [:]
             for result in results {
                 guard case .service(let name, _, _, _) = result.endpoint, !localNames.contains(name),
-                    let peer = Peer(name: name, scope: self.me.scope),
+                    let peer = self.me.scope.discover(name),
                     self.expected.map(peer.matches) ?? true
                 else { continue }
                 found[peer] = result.endpoint
@@ -154,6 +165,7 @@ final class Radio: @unchecked Sendable {
             }
             if self.endpoints != found {
                 self.endpoints = found
+                self.resolveCertificates()
                 self.emit(.players)
             }
         }
@@ -174,21 +186,29 @@ final class Radio: @unchecked Sendable {
         return peer
     }
 
+    private func resolveCertificates() {
+        verifying.removeAll { request in
+            let known = peer(for: request.certificate) != nil
+            guard known || browser == nil || now >= request.deadline else { return false }
+            request.complete(known)
+            return true
+        }
+    }
+
     func invite(_ token: String) throws {
-        guard selected == nil, let peer = Peer(name: token, scope: me.scope),
+        guard selected == nil, let peer = me.scope.discover(token), peer.scope != .assembling,
             let endpoint = endpoints[peer], links.count < 4
         else { throw GameError.unavailable }
-        let parameters = identity.parameters(queue: queue) { $0 == peer.certificate }
+        let parameters = identity.parameters(queue: queue) { fingerprint, complete in
+            complete(fingerprint == peer.certificate)
+        }
         add(NWConnection(to: endpoint, using: parameters), to: peer)
     }
 
     private func add(_ connection: NWConnection, to peer: Peer?) {
         let id = UUID()
         let pendingLink = Link(connection, to: peer)
-        switch me.scope {
-        case .route, .resumeRoute: pendingLink.frames = Frames(routeGroup: true)
-        default: break
-        }
+        if case .resumeRoute = me.scope { pendingLink.frames = Frames(routeGroup: true) }
         links[id] = pendingLink
         if peer != nil { selected = id }
         connection.stateUpdateHandler = { [weak self] state in
@@ -276,12 +296,22 @@ final class Radio: @unchecked Sendable {
         for id in Array(links.keys) where id != selected { close(id) }
     }
 
+    /// Both people verified this channel for AeroRoute. Transfer subsequent
+    /// events on the same queue, including the next frame in a coalesced read.
+    func joinRoute(_ receive: @escaping (Event) -> Void) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        lock()
+        if let selected { links[selected]?.frames.allowRouteHistory() }
+        emit = receive
+    }
+
     private func stopDiscovery() {
         browser?.cancel()
         browser = nil
         listener?.cancel()
         listener = nil
         endpoints.removeAll()
+        resolveCertificates()
     }
 
     func send(_ message: Message) throws {
@@ -339,6 +369,7 @@ final class Radio: @unchecked Sendable {
     }
 
     private func tick() {
+        resolveCertificates()
         let time = now
         for (id, link) in links {
             if !link.authenticated && time - link.started >= 12 || link.partialSince.map({ time - $0 >= 10 }) == true {

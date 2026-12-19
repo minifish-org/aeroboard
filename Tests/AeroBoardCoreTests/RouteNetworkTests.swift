@@ -21,19 +21,14 @@ extension Client {
             }.table)
     }
 
-    func routeToken(_ name: String) throws -> String {
-        let list = try route("Discover \(name)") { $0.nearby?.peers?.contains { $0.label == name } == true }
-        return try XCTUnwrap(list.nearby?.peers?.first { $0.label == name }?.token)
-    }
-
     func inviteRoute(_ guest: Client, count: Int, decline: Bool = false) throws {
-        let us = try XCTUnwrap(route("Find inviter") { $0.nearby?.state == .browsing }.nearby?.name)
-        let them = try XCTUnwrap(guest.route("Find guest") { $0.nearby?.state == .browsing }.nearby?.name)
-        let token = try routeToken(them)
-        _ = try guest.routeToken(us)
-        send(.invite(token))
-        let code = try XCTUnwrap(route("Verify invite") { $0.nearby?.incoming == false }.nearby?.code)
-        let other = try XCTUnwrap(guest.route("Receive invite") { $0.nearby?.incoming == true }.nearby?.code)
+        let us = try XCTUnwrap(lobby(.browsing).name)
+        let them = try XCTUnwrap(guest.lobby(.browsing).name)
+        let token = try find(them)
+        if count == 2 { _ = try guest.find(us) }
+        send(.invite(.route, token))
+        let code = try XCTUnwrap(invitation(.route, incoming: false).code)
+        let other = try XCTUnwrap(guest.invitation(.route, incoming: true).code)
         XCTAssertEqual(code, other)
         if decline {
             guest.send(.decline)
@@ -68,13 +63,13 @@ final class RouteNetworkTests: XCTestCase {
             host.close()
             guest.close()
         }
-        host.send(.aeroRoute)
-        guest.send(.aeroRoute)
-        let name = try XCTUnwrap(guest.route("Discoverable") { $0.nearby?.name != nil }.nearby?.name)
-        host.send(.invite(try host.routeToken(name)))
+        host.send(.nearby(.route))
+        guest.send(.nearby(.route))
+        let name = try XCTUnwrap(guest.lobby(.browsing).name)
+        host.send(.invite(.route, try host.find(name)))
         host.updateAccess(.full)
         let ready = try host.wait("Unlocked while browsing") { $0.access == .full }
-        XCTAssertEqual(ready.route?.nearby?.state, .browsing)
+        XCTAssertEqual(ready.nearby?.state, .browsing)
         try host.inviteRoute(guest, count: 2)
         let roster = try XCTUnwrap(host.route("Two players") { $0.canStart }.roster)
         host.updateAccess(.free)
@@ -88,7 +83,7 @@ final class RouteNetworkTests: XCTestCase {
     private func play(_ count: Int) throws {
         var clients = try (0..<count).map { try Client(access: $0 == 0 ? .full : .free) }
         defer { for client in clients { client.close() } }
-        for client in clients { client.send(.aeroRoute) }
+        for client in clients { client.send(.nearby(.route)) }
         for i in 1..<count {
             if i == 2 {
                 try clients[0].inviteRoute(clients[i], count: i + 1, decline: true)
@@ -250,17 +245,17 @@ extension RouteNetworkTests {
             a.close()
             b.close()
         }
-        a.send(.aeroRoute)
-        b.send(.aeroRoute)
-        let nameA = try XCTUnwrap(a.route("Search A") { $0.nearby?.name != nil }.nearby?.name)
-        let nameB = try XCTUnwrap(b.route("Search B") { $0.nearby?.name != nil }.nearby?.name)
-        let tokenB = try a.routeToken(nameB)
-        let tokenA = try b.routeToken(nameA)
-        a.send(.invite(tokenB))
-        b.send(.invite(tokenA))
+        a.send(.nearby(.route))
+        b.send(.nearby(.route))
+        let nameA = try XCTUnwrap(a.lobby(.browsing).name)
+        let nameB = try XCTUnwrap(b.lobby(.browsing).name)
+        let tokenB = try a.find(nameB)
+        let tokenA = try b.find(nameA)
+        a.send(.invite(.route, tokenB))
+        b.send(.invite(.route, tokenA))
         let (first, other) = tokenA < tokenB ? (a, b) : (b, a)
-        let code = try XCTUnwrap(first.route("Invitation resolved") { $0.nearby?.incoming == false }.nearby?.code)
-        let check = try XCTUnwrap(other.route("Only one inviter") { $0.nearby?.incoming == true }.nearby?.code)
+        let code = try XCTUnwrap(first.invitation(.route, incoming: false).code)
+        let check = try XCTUnwrap(other.invitation(.route, incoming: true).code)
         XCTAssertEqual(code, check)
         first.send(.confirm(code))
         other.send(.confirm(check))
@@ -275,7 +270,7 @@ extension RouteNetworkTests {
         let group = try (0..<4).map { try Client(access: $0 == 0 ? .full : .free) }
         defer { for client in group { client.close() } }
         let inviter = group[0]
-        for client in group { client.send(.aeroRoute) }
+        for client in group { client.send(.nearby(.route)) }
         for i in 1..<4 { try inviter.inviteRoute(group[i], count: i + 1) }
         let original = try XCTUnwrap(inviter.route("Ready") { $0.canStart && $0.count == 4 }.roster)
         group[1].send(.home)
@@ -286,7 +281,7 @@ extension RouteNetworkTests {
             _ = try group[i].route("Renumbered") { $0.seat == i - 1 && $0.roster == smaller.roster }
         }
         inviter.send(.depart(original))
-        group[1].send(.aeroRoute)
+        group[1].send(.nearby(.route))
         try inviter.inviteRoute(group[1], count: 4)
         let revised = try XCTUnwrap(inviter.route("Ready again") { $0.canStart && $0.count == 4 }.roster)
         XCTAssertNotEqual(original, revised)
@@ -303,7 +298,7 @@ extension RouteNetworkTests {
     func testAllFourQuitMidPlanThenResumeInReverseOrder() throws {
         let group = try (0..<4).map { try Client(access: $0 == 0 ? .full : .free) }
         defer { for client in group { client.close() } }
-        for client in group { client.send(.aeroRoute) }
+        for client in group { client.send(.nearby(.route)) }
         for i in 1..<4 { try group[0].inviteRoute(group[i], count: i + 1) }
         let full = try group[0].route("All invited") { $0.count == 4 }
         group[0].send(.depart(try XCTUnwrap(full.roster)))

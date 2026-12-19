@@ -30,7 +30,7 @@ struct Frames {
     // Four players can reveal up to 84 rows including individual passes.
     // Keep the original bound on other links and every non-history packet.
     static let routeLimit = 96 * 1024
-    private let maximum: Int
+    private var maximum: Int
     private var buffer = Data()
     private var expected: Int?
     var incomplete: Bool { !buffer.isEmpty || expected != nil }
@@ -38,6 +38,8 @@ struct Frames {
     init(routeGroup: Bool = false) {
         maximum = routeGroup ? Self.routeLimit : Self.limit
     }
+
+    mutating func allowRouteHistory() { maximum = Self.routeLimit }
 
     private static func limit(for message: Message) -> Int {
         if case .route(.history) = message { return routeLimit }
@@ -88,6 +90,7 @@ struct Session {
     enum Phase: Equatable {
         case awaitingInvite
         case verify(incoming: Bool, confirmed: Bool)
+        case joinedRoute(inviter: Bool)
         case recovering, starting
         case playing, offering, offered
     }
@@ -95,7 +98,7 @@ struct Session {
     let local: SigningKey
     let remote: Bytes
     private(set) var phase: Phase = .awaitingInvite
-    let kind: GameKind
+    private(set) var kind: GameKind
     private var proposal: GameRecord?
     private var peerVerified = false
 
@@ -107,9 +110,9 @@ struct Session {
 
     private func proposed(_ message: Message, us: Side) throws -> GameRecord {
         switch (kind, message) {
-        case (.reversi, .invite(let setup)), (.reversi, .rematch(let setup)):
+        case (_, .invite(let setup)), (.reversi, .rematch(let setup)):
             return .reversi(try Match(setup, us: us, key: local, peer: remote))
-        case (.fleet, .fleetInvite(let setup)), (.fleet, .fleetRematch(let setup)):
+        case (_, .fleetInvite(let setup)), (.fleet, .fleetRematch(let setup)):
             return .fleet(try FleetMatch(setup, us: us, key: local, peer: remote))
         default: throw GameError.version
         }
@@ -143,6 +146,10 @@ struct Session {
             }
         }
         guard outgoing else { return nil }
+        if kind == .route {
+            phase = .verify(incoming: false, confirmed: false)
+            return .route(.invite(rules: RouteBoard.currentRules))
+        }
         return try offer(us: .black, rematch: false)
     }
 
@@ -156,9 +163,14 @@ struct Session {
     }
 
     mutating func confirm(_ store: Store, _ current: inout GameRecord?) throws -> [Message] {
-        guard case .verify(let incoming, false) = phase, let proposal else { throw GameError.illegal }
-        var replies: [Message] = [.verified(proposal.stamp)]
+        guard case .verify(let incoming, false) = phase else { throw GameError.illegal }
         phase = .verify(incoming: incoming, confirmed: true)
+        if kind == .route {
+            if peerVerified { phase = .joinedRoute(inviter: !incoming) }
+            return [.route(.verified)]
+        }
+        guard let proposal else { throw GameError.illegal }
+        var replies: [Message] = [.verified(proposal.stamp)]
         if peerVerified { replies.append(try install(store, &current)) }
         return replies
     }
@@ -184,9 +196,20 @@ struct Session {
         switch (phase, message) {
         case (_, .ping): return .pong
         case (_, .pong): return nil
+        // Only the first authenticated invitation can choose the game. The
+        // receiver's home selection is just a default for outbound invites.
         case (.awaitingInvite, .invite), (.awaitingInvite, .fleetInvite):
-            proposal = try proposed(message, us: .white)
+            let game = try proposed(message, us: .white)
+            kind = game.kind
+            proposal = game
             phase = .verify(incoming: true, confirmed: false)
+        case (.awaitingInvite, .route(.invite(let rules))):
+            guard rules == RouteBoard.currentRules else { throw GameError.version }
+            kind = .route
+            phase = .verify(incoming: true, confirmed: false)
+        case (.verify(let incoming, let confirmed), .route(.verified)) where kind == .route:
+            peerVerified = true
+            if confirmed { phase = .joinedRoute(inviter: !incoming) }
         case (.verify(_, let confirmed), .verified(let stamp)):
             guard stamp == proposal?.stamp else { throw GameError.invalid }
             peerVerified = true

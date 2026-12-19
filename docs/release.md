@@ -1,6 +1,6 @@
 # AeroBoard 1.0 release checklist
 
-Build 10 reached internal TestFlight on 19 December 2026 for iOS, iPadOS and macOS. Both platforms share one App Store Connect record and the same single-tester group. Distribution remains manual. The [Mac upgrade and saved games](validation.md#importing-saved-games) were verified in the installed beta. The app and first purchase still need public App Review. The local Xcode catalog remains separate from the App Store Connect product.
+Build 11 reached [internal TestFlight](validation.md#internal-testflight) on 19 December 2026 for iOS, iPadOS and macOS. Install it on every device for shared Nearby invitations. Both platforms share one App Store Connect record and the same single-tester group. Distribution remains manual. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9. The app and first purchase still need public App Review. The local Xcode catalog remains separate from the App Store Connect product.
 
 ## Product
 
@@ -11,7 +11,7 @@ Build 10 reached internal TestFlight on 19 December 2026 for iOS, iPadOS and mac
 | App Store Apple ID | `6849515137` |
 | Bundle ID and SKU | `org.minifish.aeroboard` |
 | Proposed categories | Games / Board / Strategy |
-| Version | 1.0 (10) |
+| Version | 1.0 (11) |
 | iOS and iPadOS | Free download, ages and territories to be confirmed in App Store Connect |
 | macOS | Permanently free, no purchase UI, StoreKit observer or receipt requirement |
 | One iOS non-consumable | `org.minifish.aeroboard.full` |
@@ -60,29 +60,33 @@ All three games are free on Mac. Invite friends using iPhone, iPad or Mac, inclu
 
 Games save on each device. To resume a shared game, bring the same players and devices back together. Nearby needs Wi-Fi and Local Network access.
 
-## Review notes
+## Review notes for the shared lobby build
 
 No game login or demo account is required. On the initial screen choose Reversi → Play AI for a solo game, or Same device for two people. Help → Privacy policy opens the bundled policy offline.
 
-On iPhone or iPad, select Fleet Duel or AeroRoute → Unlock both games. The single non-consumable unlocks both games. Check the price, purchase once and choose Start playing. Both games now show Nearby, and AeroRoute shows Same device. Relaunch to verify persistence. A previous purchaser can open the same sheet and choose Restore purchases. Mac always includes all modes and has no purchase screen.
+On iPhone or iPad, select Fleet Duel or AeroRoute → Unlock both games. The single non-consumable unlocks both games. Check the price, purchase once and choose Start playing. Nearby now allows invitations to both games, and AeroRoute shows Same device. Relaunch to verify persistence. A previous purchaser can open the same sheet and choose Restore purchases. Mac always includes all modes and has no purchase screen.
 
-For the guest path, use a second mobile device without the purchase. Enable Wi-Fi on both devices, choose the same game and allow Local Network access. On a Mac or unlocked mobile device choose Nearby. On the free device choose Join Nearby. The inviter selects the temporary name from the guest’s screen. Compare all 12 code characters in person and confirm on both screens. Fleet Duel needs one guest. In AeroRoute invite one to three guests, then select Start with the displayed player count. Guests can finish the game, resume and vote on a rematch. There is no receipt exchange or account linking.
+For the guest path, use a second mobile device without the purchase. Install the shared lobby build on both devices, enable Wi-Fi and allow Local Network access. On a Mac or unlocked mobile device open AeroRoute → Nearby. On the free device open Reversi → Nearby. The inviter selects the temporary name from the guest’s screen. Check that both devices display AeroRoute, compare all 12 code characters in person and confirm on both screens. Fleet Duel needs one guest. In AeroRoute invite one to three guests, then select Start with the displayed player count. Guests can finish the game, resume and vote on a rematch. There is no receipt exchange or account linking.
 
 ## Archive and submit
 
 1. Verify rights, icon, age rating, country availability, support contact, privacy responses, accessibility answers and export compliance. The app uses Apple TLS and CryptoKit for identity, signatures and commitments. Complete Apple’s encryption questionnaire before setting any exemption flag. The support page accepts public reports. Confirm the [contact information required in each storefront](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) before submission.
 2. Check the explicit bundle identifier, developer agreements, tax and banking setup. Choose the distribution team in Xcode. Reuse the existing app and mobile non-consumable. Verify their prices and localization. App availability for public release is a separate decision from purchase availability. Configure mobile and macOS versions separately. Do not load the Xcode test catalog in the App Store sandbox.
 3. Run the [test commands](../README.md#verification), including `scripts/test-ios.sh checkout`. Review [measured results](validation.md) and repeat the hardware checks below. For an interactive local transaction choose the Purchases scheme with an iPhone or iPad simulator. The normal AeroBoard scheme has no test storefront.
-4. Use Product → Archive with **AeroBoard**, Release, and the generic iOS and Mac destinations. Alternatively run the commands below with a development team and installed signing profiles. Both archives contain private build metadata. Keep them outside Git.
+4. Use Product → Archive with **AeroBoard**, Release, and the generic iOS and Mac destinations. Alternatively run the commands below with a development team and installed signing profiles. Keep the output directory private and outside Git. Use the standard file creation mask `022` for both archiving and exporting. A restrictive mask such as `077` can make the Mac signature resources unreadable to other users and cause upload error 90255.
 
 ```sh
+(
+umask 022
+mkdir -p -m 700 .build/distribution
 for platform in iOS macOS; do
   xcodebuild -jobs 2 -project AeroBoard.xcodeproj -scheme AeroBoard \
     -configuration Release -destination "generic/platform=$platform" \
     -derivedDataPath ".build/apple/StoreArchives-$platform" \
-    -archivePath "$PWD/.build/AeroBoard-$platform.xcarchive" \
+    -archivePath "$PWD/.build/distribution/AeroBoard-$platform.xcarchive" \
     "DEVELOPMENT_TEAM=$TEAM_ID" CODE_SIGN_STYLE=Automatic archive
 done
+)
 ```
 
 5. Validate and distribute through Organizer with App Store Connect signing. Use a fresh build number for a new binary. The [internal group](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) uses manual distribution. Add each processed build separately. On devices, test a free guest joining a Mac before buying. Then verify a [TestFlight sandbox purchase](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testing-subscriptions-and-in-app-purchases-in-testflight/), restore on a second device, relaunch offline, refund, approval and guest reconnect. Keep the Mac free even with a different Apple Account. Check clean installs, a migrated Mac library, iPad rotation and three- and four-device groups. Airplane-mode claims need the physical verification described in [validation](validation.md).

@@ -55,11 +55,6 @@ final class RouteRoom {
         let radio: Radio
         var seat: Int
         var pin: Bytes?
-        var code: String?
-        var outgoing = false
-        var invited = false
-        var confirmed = false
-        var accepted = false
         var live = false
         var sent, received: Stamp?
 
@@ -76,11 +71,10 @@ final class RouteRoom {
     private let store: Store
     private let localServices: Radio.LocalServices
     private let changed: () -> Void
-    private let key: SigningKey?
+    let key: SigningKey?
     private var game: RouteMatch?
     private var roster: RouteSetup?
     private var seat = 0
-    private var search: Link?
     private var links: [Link] = []
     private var active: Stamp?
     private var waiting: [Int] = []
@@ -90,19 +84,23 @@ final class RouteRoom {
     private var resume = false
 
     init(
-        queue: DispatchQueue, store: Store, game: RouteMatch?, localServices: Radio.LocalServices,
-        changed: @escaping () -> Void
+        queue: DispatchQueue, store: Store, game: RouteMatch?, lobbyKey: SigningKey?,
+        localServices: Radio.LocalServices, changed: @escaping () -> Void
     ) {
         self.queue = queue
         self.store = store
         self.localServices = localServices
         self.game = game
         self.changed = changed
-        key = game == nil ? SigningKey() : game?.key
+        key = game?.key ?? lobbyKey
         seat = game?.seat ?? 0
     }
 
-    var screen: RouteScreen {
+    var empty: Bool { game == nil && links.isEmpty }
+    var inviting: Bool { organizing && links.count < 3 }
+    var organizing: Bool { game == nil && seat == 0 }
+
+    func screen(search: Nearby? = nil) -> RouteScreen {
         let table = game.map {
             RouteTable(
                 board: $0.board, position: $0.position, turn: $0.turn,
@@ -110,7 +108,7 @@ final class RouteRoom {
                 connected: key == nil || active == $0.position)
         }
         return RouteScreen(
-            nearby: nearby, seat: seat, count: game?.setup.count ?? roster?.count ?? 1,
+            nearby: search ?? nearby, seat: seat, count: game?.setup.count ?? roster?.count ?? 1,
             roster: roster?.digest, table: table, waiting: waiting, votes: votes.sorted(), note: note)
     }
 
@@ -121,27 +119,15 @@ final class RouteRoom {
             if !waiting.isEmpty || links.contains(where: { !$0.live }) { return Nearby(state: .reconnecting) }
             return Nearby(state: active == game.position ? .connected : .synchronizing)
         }
-        if let search {
-            if search.invited {
-                return Nearby(
-                    state: .comparing, name: search.radio.chosen?.label, code: search.code,
-                    incoming: !search.outgoing, confirmed: search.confirmed)
-            }
-            if let peer = search.radio.chosen { return Nearby(state: .contacting, name: peer.label) }
-            return Nearby(state: .browsing, name: search.radio.me.label, peers: search.radio.players)
-        }
         if links.isEmpty { return Nearby(state: .paused) }
         return Nearby(state: seat == 0 ? .browsing : .connected)
     }
 
     func start() throws {
-        guard key != nil else { return }
-        if game == nil { try browse() } else if game?.agreed == false { try reconnect() }
+        if key != nil, game?.agreed == false { try reconnect() }
     }
 
     func stop(_ final: Message? = nil) {
-        search?.radio.stop(final)
-        search = nil
         for link in links { link.radio.stop(final) }
         links.removeAll()
         active = nil
@@ -153,7 +139,7 @@ final class RouteRoom {
 
     func suspend(_ suspended: Bool) throws {
         if suspended {
-            resume = search != nil || (!links.isEmpty && game?.agreed != true)
+            resume = !links.isEmpty && game?.agreed == false
             stop()
         } else if resume {
             resume = false
@@ -166,31 +152,25 @@ final class RouteRoom {
         note = (error as? GameError)?.errorDescription ?? "Couldn’t save this game. Reopen it from Home."
     }
 
-    private func makeLink(seat other: Int, setup: RouteSetup? = nil) throws -> Link {
+    private func receiver(_ id: UUID) -> (Radio.Event) -> Void {
+        { [weak self] event in
+            guard let self, let link = self.links.first(where: { $0.id == id }) else { return }
+            do { try self.receive(event, from: link) } catch { self.fail(error) }
+            self.changed()
+        }
+    }
+
+    private func makeLink(seat other: Int, setup: RouteSetup) throws -> Link {
         guard let key else { throw GameError.illegal }
         let id = UUID()
         // There is exactly one resume scope for each pair, even when the
         // coordinator is simultaneously searching for three missing guests.
-        let scope: Peer.Scope = setup.map { .resumeRoute($0.id + $0.pins[max(seat, other)]) } ?? .route
-        let radio = try Radio(queue: queue, key: key, expected: setup?.pins[other], scope: scope) { [weak self] event in
-            guard let self, let link = self.lookup(id) else { return }
-            do { try self.receive(event, from: link) } catch { self.fail(error) }
-            self.changed()
-        }
+        let scope = Peer.Scope.resumeRoute(setup.id + setup.pins[max(seat, other)])
+        let radio = try Radio(
+            queue: queue, key: key, expected: setup.pins[other], scope: scope, emit: receiver(id))
         let link = Link(id, radio, seat: other)
         try radio.start(localServices: localServices)
         return link
-    }
-
-    private func lookup(_ id: UUID) -> Link? {
-        if search?.id == id { return search }
-        return links.first { $0.id == id }
-    }
-
-    private func browse() throws {
-        guard game == nil, search == nil, links.count < 3 else { return }
-        if links.isEmpty { seat = 0 }
-        if seat == 0 { search = try makeLink(seat: 0) }
     }
 
     private func reconnect() throws {
@@ -207,21 +187,8 @@ final class RouteRoom {
 
     func handle(_ command: Command) throws {
         switch command {
-        case .invite(let token):
-            guard let search, search.radio.chosen == nil,
-                search.radio.players.contains(where: { $0.token == token })
-            else { return }
-            note = ""
-            try search.radio.invite(token)
-        case .confirm(let code):
-            guard let search, search.invited, !search.confirmed, code == search.code else { return }
-            search.confirmed = true
-            try search.send(.verified)
-            try join(search)
-        case .decline:
-            if let search { try cancel(search, message: "Invitation ended.") }
         case .depart(let digest):
-            guard screen.canStart, let roster, roster.digest == digest else { return }
+            guard screen().canStart, let roster, roster.digest == digest else { return }
             try begin(roster)
         case .plan(let turn, let orders):
             guard let game, key == nil || active == game.position, game.turn == turn else { return }
@@ -234,13 +201,7 @@ final class RouteRoom {
         case .reconnect:
             guard key != nil, active == nil else { return }
             note = ""
-            if game != nil {
-                try reconnect()
-            } else {
-                search?.radio.stop(.decline)
-                search = nil
-                try browse()
-            }
+            try reconnect()
         case .rematch, .declineRematch:
             guard let game, game.agreed else { return }
             let yes: Bool
@@ -262,73 +223,43 @@ final class RouteRoom {
 
     private func receive(_ event: Radio.Event, from link: Link) throws {
         switch event {
-        case .players:
-            if link === search, link.radio.chosen == nil {
-                link.invited = false
-                link.code = nil
-            }
-        case .secured(_, let pin, let code, let outgoing):
-            if let game {
-                guard game.setup.pins[link.seat] == pin else { throw GameError.identity }
-                link.radio.lock()
-                link.live = true
-                link.pin = pin
-                waiting.removeAll { $0 == link.seat }
-                try sendHistory(to: link)
-            } else if link === search {
-                guard outgoing || links.isEmpty, !links.contains(where: { $0.pin == pin }) else {
-                    try cancel(link, message: "Only one player needs to send invitations.")
-                    return
-                }
-                link.pin = pin
-                link.code = code
-                link.outgoing = outgoing
-                link.invited = outgoing
-                link.confirmed = false
-                link.accepted = false
-                if outgoing { try link.send(.invite(rules: RouteBoard.currentRules)) }
-            }
+        case .players: break
+        case .secured(_, let pin, _, _):
+            guard let game, game.setup.pins[link.seat] == pin else { throw GameError.identity }
+            link.radio.lock()
+            link.live = true
+            link.pin = pin
+            waiting.removeAll { $0 == link.seat }
+            try sendHistory(to: link)
         case .message(.leave), .message(.decline), .lost:
-            if game == nil { try cancel(link, message: "A player left. You can invite again.") } else { try lost(link) }
-        case .message(.route(let message)):
-            if link === search { try pair(message, link) } else { try receive(message, on: link) }
-        case .message: throw GameError.invalid
-        case .problem(let error):
-            if link === search, error == .timeout {
-                try cancel(link, message: "Invitation timed out.")
+            if game == nil {
+                link.radio.stop()
+                links.removeAll { $0 === link }
+                if seat == 0 { try updateRoster() } else { roster = nil }
+                note = "A player left. You can invite again."
             } else {
-                throw error
+                try lost(link)
             }
+        case .message(.route(let message)): try receive(message, on: link)
+        case .message: throw GameError.invalid
+        case .problem(let error): throw error
         }
     }
 
-    // MARK: Invitation and roster
+    // MARK: Verified group
 
-    private func pair(_ message: RouteMessage, _ link: Link) throws {
-        switch message {
-        case .invite(let rules) where !link.outgoing:
-            guard rules == RouteBoard.currentRules else { throw GameError.version }
-            link.invited = true
-        case .verified where link.invited:
-            link.accepted = true
-            try join(link)
-        default: throw GameError.invalid
-        }
-    }
-
-    private func join(_ link: Link) throws {
-        guard link.confirmed && link.accepted else { return }
-        link.radio.lock()
+    /// The lobby has already checked the game, rules and both confirmations.
+    /// Keep the authenticated channel and signing key for the entire group.
+    func join(_ radio: Radio, pin: Bytes, inviter: Bool) throws {
+        guard inviting, radio.key == key, inviter || links.isEmpty, !links.contains(where: { $0.pin == pin })
+        else { throw GameError.identity }
+        let link = Link(UUID(), radio, seat: 0)
+        link.pin = pin
         link.live = true
-        search = nil
         links.append(link)
+        radio.joinRoute(receiver(link.id))
         note = ""
-        if link.outgoing {
-            try updateRoster()
-            try browse()
-        } else {
-            seat = 1
-        }
+        if inviter { try updateRoster() } else { seat = 1 }
     }
 
     private func updateRoster() throws {
@@ -344,24 +275,10 @@ final class RouteRoom {
         try broadcast(.roster(setup))
     }
 
-    private func cancel(_ link: Link, message: String) throws {
-        link.radio.stop(.decline)
-        if link === search {
-            search = nil
-        } else {
-            links.removeAll { $0 === link }
-            if seat == 0 { try updateRoster() } else { roster = nil }
-        }
-        note = message
-        try browse()
-    }
-
     private func begin(_ setup: RouteSetup) throws {
         let next = try RouteMatch(setup, key: key)
         guard next.seat == (key == nil ? nil : seat) else { throw GameError.identity }
         try store.create(.route(next))
-        search?.radio.stop(.decline)
-        search = nil
         game = next
         roster = nil
         note = ""

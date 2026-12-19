@@ -223,21 +223,26 @@ final class UITests: XCTestCase {
                 XCTAssertFalse(app.buttons["Join Nearby"].exists)
                 snapshot("Mac includes " + game)
             #else
-                XCTAssertTrue(app.buttons["Join Nearby"].waitForExistence(timeout: 4))
+                XCTAssertTrue(app.buttons["Nearby"].waitForExistence(timeout: 4))
                 XCTAssertFalse(app.buttons["Play AI"].exists)
                 XCTAssertFalse(app.buttons["Same device"].exists)
-                XCTAssertFalse(app.buttons["Nearby"].exists)
+                XCTAssertFalse(app.buttons["Join Nearby"].exists)
                 snapshot("Guest " + game)
                 routeButton("Unlock both games")
                 XCTAssertTrue(app.buttons["Restore purchases"].waitForExistence(timeout: 5))
                 snapshot("Upgrade " + game)
                 if game == "Fleet Duel" { checkPrivacy() }
                 routeButton("Close purchase")
-                routeButton("Join Nearby")
+                routeButton("Nearby")
                 XCTAssertTrue(element("Waiting for invitation").waitForExistence(timeout: 10))
                 XCTAssertTrue(element("Nearby name").exists)
-                XCTAssertFalse(app.buttons["Invite"].exists)
+                let invites = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'Invite '"))
+                XCTAssertFalse(invites.firstMatch.exists)
                 snapshot("Join " + game)
+                let name = element("Nearby name").displayedText
+                routeButton("Switch to Reversi to invite")
+                XCTAssertTrue(app.staticTexts["Invite to Reversi"].waitForExistence(timeout: 4))
+                XCTAssertEqual(element("Nearby name").displayedText, name)
                 routeButton("Back")
             #endif
         }
@@ -626,8 +631,9 @@ extension UITests {
     }
 
     func testRouteNearby() async throws { try await playNearby(fleet: false, route: true) }
+    func testGuestLobby() async throws { try await playNearby(fleet: false, lobby: true) }
 
-    private func playNearby(fleet: Bool, route: Bool = false) async throws {
+    private func playNearby(fleet: Bool, route: Bool = false, lobby: Bool = false) async throws {
         defer {
             app.terminate()
             #if os(iOS)
@@ -672,12 +678,16 @@ extension UITests {
             }
             throw NSError(domain: "Waiting for Mac \(name)", code: 1)
         }
+        if lobby {
+            try await joinFromReversi(players: 2, publish, read)
+            return
+        }
         if route {
             try await routeGroup(publish, read)
             return
         }
         let guest = fleet && app.launchEnvironment["AEROBOARD_TEST_ACCESS"] == "free"
-        routeButton(guest ? "Join Nearby" : "Nearby")
+        routeButton("Nearby")
         let own = element("Nearby name")
         XCTAssertTrue(own.waitForExistence(timeout: 10))
         let mac = try await read("mac")
@@ -694,6 +704,7 @@ extension UITests {
         let decline = app.buttons["Decline"]
         XCTAssertTrue(decline.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Accept & verify"].exists)
+        XCTAssertEqual(element("Invitation game").displayedText, fleet ? "Fleet Duel" : "Reversi")
         try publish("declining", "yes")
         decline.choose()
         let second = try await read("mac-again")
@@ -1099,6 +1110,15 @@ extension UITests {
         routeButton("AeroRoute")
         snapshot("Airline cover")
         routeButton("Nearby")
+        let own = element("Nearby name")
+        XCTAssertTrue(own.waitForExistence(timeout: 10))
+        let original = own.displayedText
+        for game in ["Reversi", "Fleet Duel", "AeroRoute"] {
+            routeButton(game)
+            XCTAssertTrue(app.buttons[game].isSelected)
+            XCTAssertEqual(own.displayedText, original)
+        }
+        snapshot("Inviting to AeroRoute")
         for i in 0..<3 {
             let guest = try await read("airline-\(i)")
             let invite = app.buttons["Invite \(guest)"]
@@ -1198,35 +1218,57 @@ extension UITests {
             app.terminate()
             app.launchEnvironment["AEROBOARD_TEST_ACCESS"] = "free"
             app.launch()
-            routeButton("AeroRoute")
-            routeButton("Join Nearby")
-            let leader = try await read("leader")
-            XCTAssertTrue(element("Waiting for invitation").waitForExistence(timeout: 8))
-            XCTAssertFalse(app.buttons["Invite \(leader)"].exists)
         #else
-            routeButton("Nearby")
-            let leader = try await read("leader")
-            XCTAssertTrue(app.buttons["Invite \(leader)"].waitForExistence(timeout: 15))
+            routeButton("Reversi")
         #endif
+        try await joinFromReversi(players: 3, publish, read)
+    }
+
+    private func joinFromReversi(
+        players: Int, _ publish: (String, String) throws -> Void, _ read: (String) async throws -> String
+    ) async throws {
+        XCTAssertTrue(app.buttons["Play AI"].waitForExistence(timeout: 8))
+        snapshot("Reversi entry")
+        routeButton("Nearby")
+        let leader = try await read("leader")
+        XCTAssertTrue(element("Nearby name").waitForExistence(timeout: 10))
+        #if os(iOS)
+            XCTAssertTrue(app.staticTexts["Invite to Reversi"].exists)
+        #endif
+        if players == 2 {
+            XCTAssertTrue(app.buttons["Invite \(leader)"].waitForExistence(timeout: 15))
+        } else {
+            // An inviter with a group can add us but cannot join our table.
+            XCTAssertFalse(app.buttons["Invite \(leader)"].exists)
+        }
+        snapshot("Shared Nearby lobby")
         try publish("guest", element("Nearby name").displayedText)
         let code = try await read("invitation")
         let received = element("Pairing code")
         XCTAssertTrue(received.waitForExistence(timeout: 8))
+        XCTAssertEqual(element("Invitation game").displayedText, "AeroRoute")
+        XCTAssertTrue(app.staticTexts[leader].exists)
+        XCTAssertTrue(app.buttons["Decline"].exists)
+        XCTAssertFalse(element("Route roster").exists)
+        XCTAssertFalse(app.buttons["Unlock both games"].exists)
         XCTAssertEqual(code, received.displayedText)
+        XCTAssertEqual(code.filter { $0.isHexDigit }.count, 12)
+        snapshot("AeroRoute invitation")
         try publish("accept", received.displayedText)
         routeButton("Accept & verify")
         XCTAssertTrue(app.staticTexts["Waiting for the group to start…"].waitForExistence(timeout: 8))
-        XCTAssertTrue(element("Route roster").displayedText.contains("3 of 4"))
-        XCTAssertFalse(app.buttons["Start with 3 players"].exists)
+        XCTAssertTrue(element("Route roster").displayedText.contains("\(players) of 4"))
+        XCTAssertFalse(app.buttons["Start with \(players) players"].exists)
         snapshot("Flight guest")
         try publish("seated", "yes")
         XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 15))
         XCTAssertTrue(element("Chosen route").displayedText.contains("Hong Kong"))
-        XCTAssertTrue(element("Your airline").displayedText.contains("You · P3"))
+        XCTAssertTrue(element("Your airline").displayedText.contains("You · P\(players)"))
         routeButton("Send plane")
         _ = try await read("guest-settled")
         XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 12))
         XCTAssertTrue(element("Route round").displayedText.contains("Round 2"))
+        XCTAssertFalse(app.buttons["Unlock both games"].exists)
         snapshot("Flight guest map")
         try publish("guest-finished", "yes")
         _ = try await read("closed")

@@ -75,8 +75,6 @@ private struct Root: View {
                             if phase != .active { Color.paper.ignoresSafeArea() }
                         }
                     #endif
-            } else if let room = game.screen.route, let nearby = room.nearby {
-                NearbyPage(lobby: nearby, note: room.note)
             } else if let table = game.screen.fleet, let nearby = game.screen.nearby {
                 FleetView(table: table, lobby: nearby, note: game.screen.note)
                     .id(table.position.id)

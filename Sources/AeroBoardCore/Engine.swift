@@ -7,14 +7,14 @@ enum Command: Sendable {
     case resume(String)
     case place(Stamp, Int)
     case rematch
-    case nearby, fleetDuel, aeroRoute
+    case nearby(GameKind)
     case localRoute(Int)
     case depart(Bytes)
     case plan(RouteTurn, [RouteAction])
     case arrange(Bytes, FleetLayout)
     case lockFleet(Bytes)
     case fire(Stamp, Int)
-    case invite(String)
+    case invite(GameKind, String)
     case confirm(String)
     case decline, declineRematch, reconnect, pause, branch
     case suspend(Bool)
@@ -30,7 +30,11 @@ final class Engine: @unchecked Sendable {
     private let publish: @Sendable (Screen) -> Void
     private var library = Library()
     private var current: GameRecord?
-    private var kind = GameKind.reversi
+    private var selection = GameKind.reversi
+    private var kind: GameKind {
+        if room != nil { return .route }
+        return current?.kind ?? session?.kind ?? selection
+    }
     private var access: GameAccess
     private var match: Match? { current?.discs }
     private var search: Task<Void, Never>?
@@ -87,7 +91,9 @@ final class Engine: @unchecked Sendable {
         queue.async {
             guard !self.stopped, value != self.access else { return }
             self.access = value
-            if !value.canStart(self.kind), self.current == nil, self.room?.screen.table == nil {
+            if !value.canStart(self.kind), self.current == nil,
+                self.radio?.outgoing == true || self.room?.organizing == true
+            {
                 self.exitGame()
                 self.note = "Purchase access changed. You can still join a nearby game."
             }
@@ -103,7 +109,7 @@ final class Engine: @unchecked Sendable {
             guard !stopped else { return }
             try advance()
         } catch {
-            if let room {
+            if let room, !room.organizing {
                 room.fail(error)
             } else {
                 if nearby { disconnect() }
@@ -115,11 +121,14 @@ final class Engine: @unchecked Sendable {
     }
 
     private func render() {
+        let search = lobby
+        let route = room?.screen(search: search)
         publish(
             Screen(
-                table: match.map { Table($0, playable: playable) }, nearby: lobby,
-                games: library.games, damaged: library.damaged, note: note, access: access, kind: kind,
-                fleet: current?.duel.map { FleetTable($0, playable: playable) }, route: room?.screen))
+                table: match.map { Table($0, playable: playable) }, nearby: route?.nearby ?? search,
+                games: library.games, damaged: library.damaged, note: note.isEmpty ? route?.note ?? "" : note,
+                access: access, kind: kind, fleet: current?.duel.map { FleetTable($0, playable: playable) },
+                route: route))
     }
 
     private var lobby: Nearby? {
@@ -156,7 +165,7 @@ final class Engine: @unchecked Sendable {
         nearby = false
         resumeRadio = false
         current = nil
-        kind = .reversi
+        selection = .reversi
         note = ""
     }
 
@@ -164,7 +173,7 @@ final class Engine: @unchecked Sendable {
         disconnect()
         nearby = true
         note = ""
-        let radio = try Radio(queue: queue, kind: kind, saved: current) { [weak self] event in
+        let radio = try Radio(queue: queue, saved: current, coordinator: room?.key) { [weak self] event in
             guard let self else { return }
             self.perform { try self.receive(event) }
         }
@@ -182,7 +191,9 @@ final class Engine: @unchecked Sendable {
             }
         case .secured(_, let pin, let code, let outgoing):
             self.code = code
-            var session = Session(local: radio.key, remote: pin, kind: kind)
+            let game = room == nil ? current?.kind ?? selection : .route
+            guard !outgoing || current != nil || access.canStart(game) else { throw GameError.illegal }
+            var session = Session(local: radio.key, remote: pin, kind: game)
             if let first = try session.start(outgoing: outgoing, saved: current) { try radio.send(first) }
             self.session = session
         case .message(.leave), .message(.decline):
@@ -209,6 +220,10 @@ final class Engine: @unchecked Sendable {
                 try connect()
                 note = "Connection lost. Invite again when both players are ready."
             }
+        case .problem(.timeout) where current == nil:
+            disconnect(.decline)
+            try connect()
+            note = "Invitation timed out."
         case .problem(let error): throw error
         }
     }
@@ -219,14 +234,37 @@ final class Engine: @unchecked Sendable {
         current = .reversi(game)
     }
 
-    private func openRoute(_ game: RouteMatch?) throws {
+    private func openRoute(_ game: RouteMatch) throws {
         exitGame()
-        kind = .route
-        let room = RouteRoom(queue: queue, store: store, game: game, localServices: localServices) { [weak self] in
-            self?.render()
-        }
+        let room = makeRoom(game: game)
         self.room = room
         try room.start()
+    }
+
+    private func makeRoom(game: RouteMatch? = nil, key: SigningKey? = nil) -> RouteRoom {
+        RouteRoom(queue: queue, store: store, game: game, lobbyKey: key, localServices: localServices) { [weak self] in
+            guard let self else { return }
+            self.perform { try self.refreshGroup() }
+        }
+    }
+
+    /// The lobby owns a single search. Only mutually verified AeroRoute
+    /// channels move to the group. A guest never opens a second search.
+    private func refreshGroup() throws {
+        guard let room else { return }
+        if room.empty {
+            let reason = room.screen().note
+            self.room = nil
+            disconnect(.decline)
+            nearby = true
+            if suspended { resumeRadio = true } else { try connect() }
+            note = reason
+        } else if room.inviting {
+            if radio == nil { try connect() }
+        } else {
+            disconnect(.decline)
+            nearby = false
+        }
     }
 
     private func handle(_ command: Command) throws {
@@ -242,6 +280,7 @@ final class Engine: @unchecked Sendable {
                 cancelSearch()
                 resumeRadio = radio != nil
                 disconnect()
+                if room?.empty == true { try refreshGroup() }
             } else if resumeRadio {
                 resumeRadio = false
                 try connect()
@@ -256,11 +295,9 @@ final class Engine: @unchecked Sendable {
         // A guest still browses, accepts, reconnects and votes on a rematch
         // with the same people. Check the actual command, even from stale UI.
         switch command {
-        case .invite, .depart:
-            guard access.canStart(kind) else { return }
         case .localRoute:
             guard access.canStart(.route) else { return }
-        case .rematch where room?.screen.table?.local == true:
+        case .rematch where room?.screen().table?.local == true:
             guard access.canStart(.route) else { return }
         default: break
         }
@@ -268,6 +305,10 @@ final class Engine: @unchecked Sendable {
         case .home:
             exitGame()
             library = try store.list()
+        case .nearby(let game):
+            guard current == nil, room == nil, radio?.chosen == nil else { return }
+            selection = game
+            if !nearby { try connect() }
         case .new(let level): try start(Match(level))
         case .sameDevice: try start(Match(playerOne: .black))
         case .resume(let id):
@@ -278,15 +319,36 @@ final class Engine: @unchecked Sendable {
                 return
             }
             exitGame()
-            kind = game.kind
             nearby = game.key != nil
             current = game
             if nearby && (!game.finished || game.pending) { try connect() }
-        case .aeroRoute: try openRoute(nil)
         case .localRoute(let count):
             let game = try RouteMatch(RouteSetup(count: count))
             try store.create(.route(game))
             try openRoute(game)
+        case .invite(let game, let token):
+            guard game == kind, access.canStart(game), current == nil, let radio, radio.chosen == nil,
+                radio.players.contains(where: { $0.token == token })
+            else { return }
+            note = ""
+            try radio.invite(token)
+        case .confirm(let code):
+            guard self.code == code, var session, case .verify(_, false) = session.phase else { return }
+            let messages = try session.confirm(store, &current)
+            self.session = session
+            for message in messages { try radio?.send(message) }
+            if session.phase == .starting { radio?.lock() }
+        case .decline:
+            if current == nil, radio?.chosen != nil {
+                disconnect(.decline)
+                try connect()
+            }
+        case .depart:
+            guard access.canStart(.route), radio?.chosen == nil, let room else { return }
+            try room.handle(command)
+            try refreshGroup()
+        case .reconnect where nearby:
+            if !playable { try connect() }
         default:
             if let room { try room.handle(command) } else { try handleDuel(command) }
         }
@@ -299,10 +361,6 @@ final class Engine: @unchecked Sendable {
                 match.humanTurn, match.board.applying(.place(square)) != nil
             else { return }
             try play(.place(square))
-        case .nearby, .fleetDuel:
-            exitGame()
-            if case .fleetDuel = command { kind = .fleet }
-            try connect()
         case .arrange(let id, let placement):
             guard playable, var game = current?.duel, game.setup.id == id, !game.locked else { return }
             try store.update(&game) { try $0.arrange(placement) }
@@ -320,29 +378,11 @@ final class Engine: @unchecked Sendable {
                 game.sea.turn == game.us, game.sea.canFire(square)
             else { return }
             try playFleet(.fire(square))
-        case .invite(let token):
-            guard current == nil, radio?.chosen == nil,
-                radio?.players.contains(where: { $0.token == token }) == true
-            else { return }
-            try radio?.invite(token)
-        case .confirm(let code):
-            guard self.code == code, var session, case .verify(_, false) = session.phase else { return }
-            let messages = try session.confirm(store, &current)
-            self.session = session
-            for message in messages { try radio?.send(message) }
-            if session.phase == .starting { radio?.lock() }
-        case .decline:
-            if nearby && current == nil {
-                disconnect(.decline)
-                try connect()
-            }
         case .pause:
             if nearby && !playable {
                 disconnect(.leave)
                 note = "Reconnect when both players are ready."
             }
-        case .reconnect:
-            if nearby && !playable { try connect() }
         case .branch:
             if nearby, radio == nil, let match, !match.board.finished {
                 try start(match.branch(.medium))
@@ -382,6 +422,16 @@ final class Engine: @unchecked Sendable {
     }
 
     private func advance() throws {
+        if let session, case .joinedRoute(let inviter) = session.phase, let radio {
+            let group = room ?? makeRoom(key: radio.key)
+            try group.join(radio, pin: session.remote, inviter: inviter)
+            room = group
+            self.radio = nil
+            self.session = nil
+            code = nil
+            note = ""
+            try refreshGroup()
+        }
         guard playable, search == nil else { return }
         if let duel = current?.duel {
             if let action = duel.automatic { try playFleet(action) }

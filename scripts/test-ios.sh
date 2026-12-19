@@ -44,6 +44,7 @@ xcodebuild build-for-testing -quiet "${options[@]}"
 peer_test=""
 case "${1:-}" in
     nearby) peer_test=testSimulatorAgainstMac ;;
+    lobby) peer_test=testSharedLobbySimulatorAgainstMac ;;
     fleet) peer_test=testFleetSimulatorAgainstMac ;;
     route) peer_test=testRouteSimulatorAgainstGroup ;;
 esac

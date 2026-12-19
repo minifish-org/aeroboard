@@ -45,7 +45,11 @@ final class Game {
         #endif
         screen = Screen(table: nil, nearby: nil, games: [], damaged: 0, note: "", access: initial)
         engine = Engine(store: Store(directory: Self.saveDirectory), access: initial) { [weak self] screen in
-            DispatchQueue.main.async { [weak self] in self?.screen = screen }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if screen.table != nil || screen.fleet != nil || screen.route != nil { self.selected = screen.kind }
+                self.screen = screen
+            }
         }
         #if os(iOS)
             shop.onChange = { [weak self] access in self?.engine?.updateAccess(access) }

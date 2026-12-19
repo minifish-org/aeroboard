@@ -15,7 +15,7 @@ final class Client {
             condition.lock()
             current = screen
             // Record even a one-frame invitation that a waiter might miss.
-            let lobby = screen.nearby ?? screen.route?.nearby
+            let lobby = screen.nearby
             for peer in lobby?.peers ?? [] { offered.insert(peer.label) }
             condition.broadcast()
             condition.unlock()
@@ -70,7 +70,7 @@ final class Client {
                 let last = inbox.current
                 let progress =
                     last?.table?.sequence ?? last?.fleet?.position.seq ?? last?.route?.table?.position.seq ?? -1
-                let status = last?.nearby ?? last?.route?.nearby
+                let status = last?.nearby
                 let detail =
                     last?.route.map {
                         " P\($0.seat + 1)/\($0.count), \($0.note), waiting \($0.waiting), locks \($0.table?.locked ?? [])"
@@ -96,6 +96,13 @@ final class Client {
         try XCTUnwrap(wait(state.rawValue, timeout: timeout) { $0.nearby?.state == state }.nearby)
     }
 
+    func invitation(_ game: GameKind, incoming: Bool, timeout: TimeInterval = 16) throws -> Nearby {
+        let screen = try wait("Compare \(game.rawValue) invitation", timeout: timeout) {
+            $0.kind == game && $0.nearby?.state == .comparing && $0.nearby?.incoming == incoming
+        }
+        return try XCTUnwrap(screen.nearby)
+    }
+
     func find(_ name: String) throws -> String {
         let screen = try wait("Bonjour discovery") { $0.nearby?.peers?.contains { $0.label == name } == true }
         return try XCTUnwrap(screen.nearby?.peers?.first { $0.label == name }?.token)
@@ -110,15 +117,15 @@ final class Client {
     }
 
     func invite(_ other: Client, simultaneous: Bool = false, game: GameKind = .reversi) throws {
-        let command: Command = game == .fleet ? .fleetDuel : .nearby
+        let command: Command = .nearby(game)
         send(command)
         other.send(command)
         let me = try XCTUnwrap(lobby(.browsing).name)
         let them = try XCTUnwrap(other.lobby(.browsing).name)
         let one = try find(them)
         let two = try other.find(me)
-        send(.invite(one))
-        if simultaneous { other.send(.invite(two)) }
+        send(.invite(game, one))
+        if simultaneous { other.send(.invite(game, two)) }
         let incoming = simultaneous && two > one
         let code = try XCTUnwrap(wait("verify first") { $0.nearby?.incoming == incoming }.nearby?.code)
         let theirCode = try XCTUnwrap(other.wait("verify second") { $0.nearby?.incoming == !incoming }.nearby?.code)

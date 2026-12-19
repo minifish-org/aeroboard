@@ -70,26 +70,32 @@
         }
 
         func testSimulatorAgainstMac() throws { try runGame(.reversi) }
+        func testSharedLobbySimulatorAgainstMac() throws { try runGame(.route, lobby: true) }
         func testFleetSimulatorAgainstMac() throws { try runGame(.fleet) }
         func testFleetDesktopAgainstPeer() throws { try runGame(.fleet, desktop: true) }
         func testRouteSimulatorAgainstGroup() throws { try runGame(.route) }
         func testRouteDesktopAgainstGroup() throws { try runGame(.route, desktop: true) }
 
-        private func runGame(_ game: GameKind, desktop: Bool = false) throws {
+        private func runGame(_ game: GameKind, desktop: Bool = false, lobby: Bool = false) throws {
             let env = ProcessInfo.processInfo.environment
             let sim = desktop ? nil : env["SIM_ID"]
             if desktop {
                 try XCTSkipUnless(env["AEROBOARD_DESKTOP_TEST"] == "1", "Run scripts/test-mac.sh fleet or route.")
             } else if env["AEROBOARD_SIMULATOR_TEST"] != "1" || sim == nil {
-                throw XCTSkip("Run scripts/test-ios.sh nearby, fleet or route with an iOS simulator.")
+                throw XCTSkip("Run scripts/test-ios.sh nearby, lobby, fleet or route with an iOS simulator.")
             }
+            let test =
+                switch game {
+                case .reversi: "testNearby"
+                case .fleet: "testFleetDuel"
+                case .route: lobby ? "testGuestLobby" : "testRouteNearby"
+                }
             let runner = Process()
             runner.executableURL = URL(filePath: "/usr/bin/xcodebuild")
             runner.arguments = [
                 "test-without-building", "-quiet", "-jobs", "2", "-project", "AeroBoard.xcodeproj", "-scheme",
                 "UITests",
-                "-only-testing:UITests/UITests/"
-                    + (game == .route ? "testRouteNearby" : game == .fleet ? "testFleetDuel" : "testNearby"),
+                "-only-testing:UITests/UITests/" + test,
                 "-destination",
                 sim.map { "platform=iOS Simulator,id=" + $0 } ?? "platform=macOS",
                 "-parallel-testing-enabled", "NO", "-collect-test-diagnostics", "never",
@@ -119,24 +125,41 @@
             }
 
             if game == .route {
-                try runRoute(sim, folder, publish, read)
+                if lobby {
+                    let inviter = try Client(access: .full)
+                    defer { inviter.close() }
+                    let result = try inviteApp([inviter], publish, read)
+                    let root = try XCTUnwrap(container(XCTUnwrap(sim), "org.minifish.aeroboard.testing"))
+                    let saves = root.appending(path: "Library/Caches/test-" + folder.lastPathComponent)
+                    let mobile = Store(directory: saves)
+                    guard case .route(let host) = try inviter.store.loadRecord(result.position.id),
+                        case .route(let guest) = try mobile.loadRecord(result.position.id)
+                    else { throw GameError.invalid }
+                    XCTAssertEqual(guest.seat, 1)
+                    XCTAssertEqual(guest.history, host.history)
+                    XCTAssertEqual(guest.board, result.board)
+                    XCTAssertEqual(try mobile.list().games.map(\.kind), [.route])
+                    print("Reversi → Nearby → AeroRoute \(result.id), P2 round 1, histories agree \(result.digest)")
+                } else {
+                    try runRoute(sim, folder, publish, read)
+                }
                 runner.waitUntilExit()
                 XCTAssertEqual(runner.terminationStatus, 0)
                 return
             }
             let mac = try Client(access: game == .fleet ? .full : .free)
             defer { mac.close() }
-            mac.send(game == .fleet ? .fleetDuel : .nearby)
+            mac.send(.nearby(game))
             let first = try XCTUnwrap(mac.lobby(.browsing).name)
             try publish("mac", first)
             let phone = try read("invite-me")
-            mac.send(.invite(try mac.find(phone)))
+            mac.send(.invite(game, try mac.find(phone)))
             _ = try mac.lobby(.comparing)
             _ = try read("declining")
             var next = try mac.wait("decline") { $0.nearby?.state == .browsing && $0.nearby?.name != first }
             if game == .fleet {
                 mac.updateAccess(.free)
-                mac.send(.fleetDuel)
+                mac.send(.nearby(.fleet))
                 next = try mac.wait("Join after switching roles") {
                     $0.access == .free && $0.nearby?.state == .browsing
                 }
@@ -273,17 +296,15 @@
             let guests = try (1...3).map { _ in try Client() }
             defer { for client in guests { client.close() } }
             for (i, guest) in guests.enumerated() {
-                guest.send(.aeroRoute)
-                let name = try XCTUnwrap(guest.route("Discoverable") { $0.nearby?.name != nil }.nearby?.name)
+                guest.send(.nearby([GameKind.reversi, .fleet, .route][i]))
+                let name = try XCTUnwrap(guest.lobby(.browsing).name)
                 try publish("airline-\(i)", name)
                 let inviter = try read("inviter-\(i)")
-                _ = try guest.routeToken(inviter)
+                if i == 0 { _ = try guest.find(inviter) }
                 try publish("found-\(i)", "yes")
-                let invitation = try guest.route("Player \(i + 2) invited", timeout: 35) {
-                    $0.nearby?.incoming == true
-                }
-                let code = try XCTUnwrap(invitation.nearby?.code)
-                guard invitation.nearby?.name == inviter else { throw GameError.identity }
+                let invitation = try guest.invitation(.route, incoming: true, timeout: 35)
+                let code = try XCTUnwrap(invitation.code)
+                guard invitation.name == inviter else { throw GameError.identity }
                 try publish("route-mac-\(i)", code)
                 guard try read("route-ui-\(i)") == code else { throw GameError.identity }
                 guest.send(.confirm(code))
@@ -365,33 +386,41 @@
             // Reverse the roles. The app must also be able to receive an
             // invitation into an existing party and submit as its third seat.
             _ = try read("leave")
-            let inviter = guests[0]
+            for guest in guests { guest.send(.home) }
+            _ = try inviteApp(Array(guests.prefix(2)), publish, read)
+        }
+
+        private func inviteApp(
+            _ players: [Client], _ publish: (String, String) throws -> Void, _ read: (String) throws -> String
+        ) throws -> RouteTable {
+            let inviter = players[0]
             inviter.updateAccess(.full)
-            inviter.send(.aeroRoute)
-            guests[1].send(.aeroRoute)
-            guests[2].send(.home)
-            try inviter.inviteRoute(guests[1], count: 2)
-            let name = try XCTUnwrap(inviter.route("Invite the app") { $0.canStart }.nearby?.name)
+            inviter.send(.nearby(.route))
+            if players.count == 2 {
+                players[1].send(.nearby(.fleet))
+                try inviter.inviteRoute(players[1], count: 2)
+            }
+            let name = try XCTUnwrap(inviter.lobby(.browsing).name)
             try publish("leader", name)
-            inviter.send(.invite(try inviter.routeToken(read("guest"))))
-            let invite = try inviter.route("Compare with app") { $0.nearby?.incoming == false }
-            let code = try XCTUnwrap(invite.nearby?.code)
+            inviter.send(.invite(.route, try inviter.find(read("guest"))))
+            let code = try XCTUnwrap(inviter.invitation(.route, incoming: false).code)
             try publish("invitation", code)
             guard try read("accept") == code else { throw GameError.identity }
             inviter.send(.confirm(code))
-            let trio = try inviter.route("Three airlines") { $0.count == 3 && $0.canStart }
+            let party = try inviter.route("App joined") { $0.count == players.count + 1 && $0.canStart }
             _ = try read("seated")
-            inviter.send(.depart(try XCTUnwrap(trio.roster)))
-            for client in guests.prefix(2) {
+            inviter.send(.depart(try XCTUnwrap(party.roster)))
+            for client in players {
                 let turn = try XCTUnwrap(client.airline(0).turn)
                 client.send(.plan(turn, [.pass]))
             }
             let result = try inviter.airline(1)
-            XCTAssertEqual(result.board.airlines[2].flights[8], 1)
-            XCTAssertEqual(try guests[1].airline(1).position, result.position)
+            XCTAssertEqual(result.board.airlines[players.count].flights[8], 1)
+            for player in players.dropFirst() { XCTAssertEqual(try player.airline(1).position, result.position) }
             try publish("guest-settled", "yes")
             _ = try read("guest-finished")
             try publish("closed", "yes")
+            return result
         }
     }
 #endif

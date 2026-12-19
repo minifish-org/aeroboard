@@ -8,17 +8,16 @@ struct Peer: Hashable, Sendable {
     let name: String
     let certificate: Bytes
     enum Scope: Hashable, Sendable {
-        case reversi, resumeReversi, fleet, route
+        case lobby, assembling, resumeReversi
         case resumeRoute(Bytes)
         case resumeFleet(Bytes)
 
         var prefix: String {
             switch self {
-            case .reversi: "p2-"
+            case .lobby: "l1-"
+            case .assembling: "a4-"
             case .resumeReversi: "r2-"
-            case .fleet: "f2-"
             case .resumeFleet: "d2-"
-            case .route: "a3-"
             case .resumeRoute: "g3-"
             }
         }
@@ -27,6 +26,16 @@ struct Peer: Hashable, Sendable {
             if case .resumeFleet(let id) = self { return id }
             if case .resumeRoute(let pair) = self { return pair }
             return []
+        }
+
+        // An inviter adding more people must still be discoverable for TLS
+        // verification, but is no longer a candidate for a new table.
+        func discover(_ name: String) -> Peer? {
+            switch self {
+            case .lobby: Peer(name: name, scope: .lobby) ?? Peer(name: name, scope: .assembling)
+            case .assembling: Peer(name: name, scope: .lobby)
+            default: Peer(name: name, scope: self)
+            }
         }
     }
 
@@ -59,7 +68,7 @@ struct Peer: Hashable, Sendable {
     }
 
     static func choices(_ peers: [Peer]) -> [Player] {
-        Dictionary(grouping: peers, by: \.label).map { label, peers in
+        Dictionary(grouping: peers.filter { $0.scope == .lobby }, by: \.label).map { label, peers in
             Player(label: label, token: peers.count == 1 ? peers.first?.name : nil)
         }.sorted { $0.label < $1.label }
     }
@@ -148,7 +157,9 @@ struct Identity {
         Bytes(Bytes(SecCertificateCopyData(leaf) as Data).sha256.prefix(16))
     }
 
-    func parameters(queue: DispatchQueue, allows: @escaping @Sendable (Bytes) -> Bool) -> NWParameters {
+    func parameters(
+        queue: DispatchQueue, verify: @escaping @Sendable (Bytes, @escaping (Bool) -> Void) -> Void
+    ) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
         sec_protocol_options_set_min_tls_protocol_version(options, .TLSv13)
@@ -168,7 +179,7 @@ struct Identity {
                 }
                 // The exact advertised certificate is the trust anchor. A second check
                 // proves possession of the advertised Ed25519 key before any game traffic.
-                complete(allows(Self.fingerprint(leaf)))
+                verify(Self.fingerprint(leaf), complete)
             }, queue)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true

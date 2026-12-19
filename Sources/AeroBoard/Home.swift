@@ -1,13 +1,56 @@
 import ImageIO
 import SwiftUI
 
+struct GamePicker: View {
+    static let height: CGFloat = 52
+    let selected: GameKind
+    let select: (GameKind) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            HStack(spacing: 0) {
+                ForEach([GameKind.reversi, .fleet, .route], id: \.self) { kind in
+                    let active = selected == kind
+                    Button {
+                        select(kind)
+                    } label: {
+                        HStack(spacing: 5) {
+                            if width >= 394 {
+                                Image(
+                                    systemName: kind == .fleet
+                                        ? "ferry.fill" : kind == .route ? "airplane" : "circle.lefthalf.filled"
+                                )
+                                .accessibilityHidden(true)
+                            }
+                            Text(kind.rawValue)
+                        }
+                        .font(.label(width >= 428 ? 16 : 15)).lineLimit(1).minimumScaleFactor(0.86)
+                        .foregroundStyle(active ? Color.card : Color.ink)
+                        .frame(maxWidth: .infinity, minHeight: Self.height - 8)
+                        .background(active ? Color.ink : Color.clear, in: .rect(cornerRadius: 14))
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 3)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(Press())
+                    .accessibilityIdentifier(kind.rawValue)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .background(Color.ink.opacity(0.075), in: .rect(cornerRadius: 18))
+        }
+        .frame(height: Self.height)
+    }
+}
+
 struct Home: View {
     @Environment(Game.self) private var game
     @State private var choosePlayers = false
 
     private let primaryHeight: CGFloat = 81
     private let rowHeight: CGFloat = 66
-    private let tabHeight: CGFloat = 52
+    private let tabHeight = GamePicker.height
 
     var body: some View {
         GeometryReader { geometry in
@@ -39,7 +82,7 @@ struct Home: View {
             HStack(spacing: 18) {
                 brand(large: true)
                 Spacer(minLength: 4)
-                gamePicker(width: picker).frame(width: picker)
+                gamePicker.frame(width: picker)
                 HelpButton()
             }
             .frame(width: width)
@@ -68,7 +111,7 @@ struct Home: View {
                 HelpButton().padding(.trailing, -7)
             }
             .frame(width: width)
-            gamePicker(width: width).frame(width: width)
+            gamePicker.frame(width: width)
             menuArea(width: width, available: size.width, bottom: margin) {
                 VStack(spacing: gap) {
                     cover(width: width, height: height)
@@ -117,17 +160,13 @@ struct Home: View {
             let route = game.selected == .route
             let guest = !game.screen.access.canStart(game.selected)
             homeButton(
-                guest ? "Join Nearby" : "Nearby", route ? "person.3.fill" : "person.2.fill",
+                "Nearby", "person.3.fill",
                 subtitle: guest
-                    ? "Free with a friend’s invitation"
-                    : route ? "2–4 players · One device each" : "Two players · Two devices",
+                    ? "Join any game for free by invitation"
+                    : "Invite friends or join any game",
                 primary: true
             ) {
-                switch game.selected {
-                case .route: game.send(.aeroRoute)
-                case .fleet: game.send(.fleetDuel)
-                case .reversi: game.send(.nearby)
-                }
+                game.send(.nearby(game.selected))
             }
             if !game.screen.games.isEmpty {
                 homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
@@ -173,37 +212,8 @@ struct Home: View {
         }
     }
 
-    private func gamePicker(width: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            ForEach([GameKind.reversi, .fleet, .route], id: \.self) { kind in
-                let active = game.selected == kind
-                Button {
-                    game.selected = kind
-                } label: {
-                    HStack(spacing: 5) {
-                        if width >= 394 {
-                            Image(
-                                systemName: kind == .fleet
-                                    ? "ferry.fill" : kind == .route ? "airplane" : "circle.lefthalf.filled"
-                            )
-                            .accessibilityHidden(true)
-                        }
-                        Text(kind.rawValue)
-                    }
-                    .font(.label(width >= 428 ? 16 : 15)).lineLimit(1).minimumScaleFactor(0.86)
-                    .foregroundStyle(active ? Color.card : Color.ink)
-                    .frame(maxWidth: .infinity, minHeight: tabHeight - 8)
-                    .background(active ? Color.ink : Color.clear, in: .rect(cornerRadius: 14))
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 3)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(Press())
-                .accessibilityIdentifier(kind.rawValue)
-                .accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }
-        .background(Color.ink.opacity(0.075), in: .rect(cornerRadius: 18))
+    private var gamePicker: some View {
+        GamePicker(selected: game.selected) { game.selected = $0 }
     }
 
     private func introduction(route: Bool) -> some View {

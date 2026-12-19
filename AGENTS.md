@@ -44,7 +44,7 @@ AeroRoute is the original airline strategy game in AeroBoard. Keep it separate f
 
 ## Fleet Duel
 
-- Two people use separate devices. Reuse the same Bonjour service, TLS transport, explicit code comparison, invitations, reconnection and rematch flow. Keep incompatible games separate in discovery. Do not offer an AI player or an AI branch.
+- Two people use separate devices. Reuse the shared Nearby lobby, Bonjour service, TLS transport, explicit code comparison, invitations, reconnection and rematch flow. Keep Fleet Duel messages and saves game-specific. Do not offer an AI player or an AI branch.
 - Each player privately arranges three straight ships of lengths 4, 3 and 2 on a 6×6 sea. Allow shuffle, reposition and rotation. Lock both fleets before any shot. Alternate shots even after a hit. A missed shot next to any ship segment horizontally or vertically makes a ripple. Finish by sinking all three ships.
 - Keep the identity key local at all times. Keep the private layout and opening secret local until final verification. Send salted commitments before play, prove only the targeted square and verify both layouts at the end. Recover signed public history separately from private placement. Keep unopened enemy squares out of screen snapshots and accessibility labels during play.
 - Exercise overlapping ships, edge cases, stale input, privacy, forged results, disconnects during placement, shooting and final checks, recovery from disk, final agreement and alternating first player on rematch.
@@ -56,7 +56,7 @@ AeroRoute is the original airline strategy game in AeroBoard. Keep it separate f
 - Build a universal iOS app. Keep iPhone in portrait and support all four orientations on iPad. Share layouts between iPad and Mac using the actual window dimensions. Start Mac in a wide window. Show Targets and My fleet side by side in wide windows, with only the appropriate chart interactive. Keep both charts and private placement correct across rotations and resizing. Allow a face-to-face Reversi score display when players sit at opposite edges of an iPad.
 - Keep all 64 Reversi squares visible and easy to tap. Show turn, score, legal targets, last move and pass or final result. Provide a rematch. Distinguish players with labels and shapes as well as color.
 - Respect safe areas, reduced motion, accessibility labels and desktop resizing. Support touch on iPhone and iPad, plus pointer and keyboard input on Mac. Avoid continuous rendering while idle.
-- Nearby shows discoverable players, invites and explicit accept/decline. Handle simultaneous invites, duplicate names, cancellation, permission denial, disabled Wi-Fi and disappearing peers. Never require manual IP entry or a visible host role.
+- All three games open one Nearby lobby. Home selection defaults the outgoing invitation. Changing that choice preserves the live search. A waiting player can accept any supported game, including a free guest joining a paid game. Show the actual game, inviter and pairing code before explicit accept/decline. Keep recovery, active groups and incompatible discovery versions out of the candidate list. Handle simultaneous invites, duplicate names, cancellation, permission denial, disabled Wi-Fi and disappearing peers. Never require manual IP entry or a visible host role.
 - Pause on disconnect. Offer resume in every game and an explicit local AI continuation as a separate save for Reversi. Never silently replace a human opponent or merge an AI branch into a shared match.
 
 ## Nearby networking
@@ -90,6 +90,8 @@ scripts/test-mac.sh route
 scripts/test-ios.sh access
 scripts/test-ios.sh checkout
 scripts/test-ios.sh home
+scripts/test-ios.sh lobby
+scripts/test-ios.sh nearby
 scripts/test-ios.sh fleet
 scripts/test-ios.sh route-local
 scripts/test-ios.sh route

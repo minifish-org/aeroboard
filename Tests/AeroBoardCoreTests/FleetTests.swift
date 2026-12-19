@@ -72,8 +72,8 @@ final class FleetTests: XCTestCase {
     func testScopeAndInvitationCannotMixGamesOrRematches() throws {
         let key = SigningKey()
         let peer = SigningKey()
-        let name = Peer(certificate: .randomID(), pin: key.pin, scope: .fleet)
-        XCTAssertNil(Peer(name: name.name, scope: .reversi))
+        let name = Peer(certificate: .randomID(), pin: key.pin, scope: .lobby)
+        XCTAssertEqual(Peer(name: name.name, scope: .lobby), name)
         XCTAssertNil(Peer(name: name.name, scope: .resumeFleet(.randomID())))
         let id = Bytes.randomID()
         let resume = Peer(certificate: .randomID(), pin: key.pin, scope: .resumeFleet(id))
@@ -83,9 +83,11 @@ final class FleetTests: XCTestCase {
         var current: GameRecord?
         let store = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: store.directory) }
-        XCTAssertThrowsError(try session.receive(.invite(Setup(players: [peer.pin, key.pin])), store, &current))
         XCTAssertThrowsError(
             try session.receive(.fleetInvite(FleetSetup(rules: 2, players: [peer.pin, key.pin])), store, &current))
+        XCTAssertNil(try session.receive(.fleetInvite(FleetSetup(players: [peer.pin, key.pin])), store, &current))
+        XCTAssertThrowsError(try session.receive(.invite(Setup(players: [peer.pin, key.pin])), store, &current))
+        XCTAssertThrowsError(try session.receive(.route(.verified), store, &current))
         XCTAssertTrue(try store.list().games.isEmpty)
     }
 
