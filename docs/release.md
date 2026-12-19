@@ -2,7 +2,7 @@
 
 Build 12 reached [internal TestFlight](validation.md#build-12-distribution) on 19 December 2026 for iOS, iPadOS and macOS. It keeps seated AeroRoute guests out of the invitation list. Build 11 and later share the same Nearby lobby. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9.
 
-Both platforms use one App Store Connect record. Internal TestFlight distribution remains manual for the existing group. Both App Store versions are set to [release automatically after approval](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/). Review the first purchase with the iOS version and submit macOS separately. The local Xcode catalog remains separate from the App Store Connect product.
+Both platforms use one App Store Connect record. Internal TestFlight distribution remains manual for the existing group. On 20 December 2026 we [submitted build 12](validation.md#app-store-submissions) for App Review. The iOS submission includes the first purchase. The Mac submission contains only the app. Both versions are set to [release automatically after approval](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/) with no scheduled delay. The local Xcode catalog remains separate from the App Store Connect product.
 
 ## Product
 
@@ -15,7 +15,7 @@ Both platforms use one App Store Connect record. Internal TestFlight distributio
 | Categories | Games / Board / Strategy |
 | Version | 1.0 (12) |
 | iOS and iPadOS | Free download with one optional purchase |
-| Availability | 141 storefronts selected at submission preparation. Local rating and distribution rules apply. |
+| Availability | 141 storefronts selected at submission. Local rating and distribution rules apply. |
 | macOS | Permanently free, no purchase UI, StoreKit observer or receipt requirement |
 | One iOS non-consumable | `org.minifish.aeroboard.full` |
 | In-App Purchase Apple ID | `6849515559` |

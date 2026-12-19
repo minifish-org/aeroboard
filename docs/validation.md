@@ -25,6 +25,17 @@ We paired the installed Mac build with a free isolated simulator client. The Mac
 
 The store listing uses five new iPhone captures and earlier native captures of the unchanged Mac and iPad game boards. We checked the iPad portrait Reversi and landscape Fleet Duel views against their source. App Store Connect accepted the images in the medium iPhone, 13-inch iPad and Mac display groups.
 
+### App Store submissions
+
+On 20 December 2026, Singapore time, we verified that all 55 archived app inputs matched commit `65775ee`. The public support page, issue tracker and privacy policy returned HTTP 200 without signing in. The policy matched the bundled copy byte for byte.
+
+| Time | Submission | Items in App Store Connect | Status at submission |
+| --- | --- | --- | --- |
+| 00:09 | iOS and iPadOS | 1.0 (12) and the Full Game non-consumable | Both waiting for review |
+| 00:10 | macOS | 1.0 (12) | Waiting for review |
+
+We opened both submissions in App Review and checked the build numbers and item counts. Both version pages still had **Automatically release this version** selected. The US download price was $0.00 and the mobile purchase was $2.99. The app and purchase each had 141 selected storefronts. These checks establish submission and release settings. Public availability needs a separate storefront check after approval.
+
 ### Physical verification for build 12
 
 Update all participants. Repeat the cross-game invitation and add a third player. Check that each seated player disappears from the candidate list, then play through an interruption and compare final results. Repeat on two iPhones and on iPhone with Mac in the [router-free setup](#remaining-checks) below. Record network permissions, Wi-Fi, Bluetooth and timings. Test physical iPad rotation, three- and four-device games and a TestFlight sandbox purchase and restore on a second device. Same-Mac tests do not demonstrate airplane-mode operation.
