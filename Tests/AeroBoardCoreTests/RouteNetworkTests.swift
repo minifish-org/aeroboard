@@ -56,6 +56,31 @@ final class RouteNetworkTests: XCTestCase {
     func testThreeAirlines() throws { try play(3) }
     func testFourAirlines() throws { try play(4) }
 
+    func testSeatedGuestNeverAppearsInNextSearch() throws {
+        let host = try Client(access: .full)
+        let first = try Client()
+        let second = try Client()
+        defer {
+            for client in [host, first, second] { client.close() }
+        }
+        host.send(.nearby(.route))
+        first.send(.nearby(.reversi))
+        let retired = try host.find(XCTUnwrap(first.lobby(.browsing).name))
+        try host.inviteRoute(first, count: 2)
+
+        // Wait for a real browse update and check every list published since
+        // the first seat was taken, including a transient Bonjour result.
+        second.send(.nearby(.fleet))
+        let next = try host.find(XCTUnwrap(second.lobby(.browsing).name))
+        XCTAssertTrue(host.groupInvitations.contains(next))
+        XCTAssertFalse(host.groupInvitations.contains(retired), "Offered to invite a seated guest")
+        host.send(.invite(.route, retired))
+        try host.inviteRoute(second, count: 3)
+        _ = try first.route("All seats updated") { $0.count == 3 }
+        XCTAssertFalse(host.groupInvitations.contains(retired))
+        XCTAssertTrue(try host.store.list().games.isEmpty)
+    }
+
     func testOnlyOwnerCanInviteAndStartGroup() throws {
         let host = try Client()
         let guest = try Client()

@@ -111,7 +111,7 @@ final class Radio: @unchecked Sendable {
         me = Peer(certificate: identity.certificate, pin: key.pin, scope: scope)
     }
 
-    func start(localServices: LocalServices) throws {
+    func start(localServices: LocalServices, excluding seated: Set<String> = []) throws {
         dispatchPrecondition(condition: .onQueue(queue))
         let parameters = identity.parameters(queue: queue) { [weak self] fingerprint, complete in
             guard let self, self.browser != nil else { return complete(false) }
@@ -144,7 +144,7 @@ final class Radio: @unchecked Sendable {
         search.includePeerToPeer = true
         let browser = NWBrowser(for: .bonjour(type: Self.service, domain: nil), using: search)
         self.browser = browser
-        let localNames = localServices.register(me)
+        let excluded = localServices.register(me).union(seated)
         browser.stateUpdateHandler = { [weak self] state in
             guard let self, self.browser != nil else { return }
             switch state {
@@ -156,7 +156,7 @@ final class Radio: @unchecked Sendable {
             guard let self, self.browser != nil else { return }
             var found: [Peer: NWEndpoint] = [:]
             for result in results {
-                guard case .service(let name, _, _, _) = result.endpoint, !localNames.contains(name),
+                guard case .service(let name, _, _, _) = result.endpoint, !excluded.contains(name),
                     let peer = self.me.scope.discover(name),
                     self.expected.map(peer.matches) ?? true
                 else { continue }

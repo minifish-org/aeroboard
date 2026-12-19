@@ -178,7 +178,7 @@ final class Engine: @unchecked Sendable {
             self.perform { try self.receive(event) }
         }
         self.radio = radio
-        try radio.start(localServices: localServices)
+        try radio.start(localServices: localServices, excluding: room?.seatedServices ?? [])
     }
 
     private func receive(_ event: Radio.Event) throws {

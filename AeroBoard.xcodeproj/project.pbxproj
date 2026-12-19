@@ -201,7 +201,7 @@
             PRODUCT_NAME = "$(TARGET_NAME)";
             INFOPLIST_FILE = apple/Info.plist;
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-            CURRENT_PROJECT_VERSION = 11;
+            CURRENT_PROJECT_VERSION = 12;
             MARKETING_VERSION = 1.0;
             CODE_SIGN_STYLE = Automatic;
             ENABLE_DEBUG_DYLIB = NO;
@@ -221,7 +221,7 @@
             PRODUCT_NAME = "$(TARGET_NAME)";
             INFOPLIST_FILE = apple/Info.plist;
             ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-            CURRENT_PROJECT_VERSION = 11;
+            CURRENT_PROJECT_VERSION = 12;
             MARKETING_VERSION = 1.0;
             CODE_SIGN_STYLE = Automatic;
             ENABLE_DEBUG_DYLIB = NO;

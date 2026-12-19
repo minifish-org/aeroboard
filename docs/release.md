@@ -1,6 +1,8 @@
 # AeroBoard 1.0 release checklist
 
-Build 11 reached [internal TestFlight](validation.md#internal-testflight) on 19 December 2026 for iOS, iPadOS and macOS. Install it on every device for shared Nearby invitations. Both platforms share one App Store Connect record and the same single-tester group. Distribution remains manual. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9. The app and first purchase still need public App Review. The local Xcode catalog remains separate from the App Store Connect product.
+Build 12 reached [internal TestFlight](validation.md#build-12-distribution) on 19 December 2026 for iOS, iPadOS and macOS. It keeps seated AeroRoute guests out of the invitation list. Build 11 and later share the same Nearby lobby. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9.
+
+Both platforms use one App Store Connect record. Internal TestFlight distribution remains manual for the existing group. Both App Store versions are set to [release automatically after approval](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/). Review the first purchase with the iOS version and submit macOS separately. The local Xcode catalog remains separate from the App Store Connect product.
 
 ## Product
 
@@ -10,13 +12,14 @@ Build 11 reached [internal TestFlight](validation.md#internal-testflight) on 19 
 | Installed name | AeroBoard |
 | App Store Apple ID | `6849515137` |
 | Bundle ID and SKU | `org.minifish.aeroboard` |
-| Proposed categories | Games / Board / Strategy |
-| Version | 1.0 (11) |
-| iOS and iPadOS | Free download, ages and territories to be confirmed in App Store Connect |
+| Categories | Games / Board / Strategy |
+| Version | 1.0 (12) |
+| iOS and iPadOS | Free download with one optional purchase |
+| Availability | 141 storefronts selected at submission preparation. Local rating and distribution rules apply. |
 | macOS | Permanently free, no purchase UI, StoreKit observer or receipt requirement |
 | One iOS non-consumable | `org.minifish.aeroboard.full` |
 | In-App Purchase Apple ID | `6849515559` |
-| Purchase availability | 175 current storefronts. New storefronts require a separate decision. |
+| Purchase availability | 141 storefronts selected, with 175 regional prices. New storefronts require a separate decision. |
 | Reference name | Full Game |
 | US base price | US$2.99 once. Let Apple set equivalent local prices and show StoreKit’s `displayPrice`. |
 | Display name | AeroBoard Full Game |
@@ -26,7 +29,7 @@ Build 11 reached [internal TestFlight](validation.md#internal-testflight) on 19 
 
 Use the iPhone and iPad build for the purchase. Keep each [localized purchase description](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) within 45 characters. Friends playing together do not need Family Sharing. One Mac or one unlocked mobile device invites up to three mobile guests. The mobile purchase does not transfer to the guests’ accounts. Keep the mobile app and Mac version in the [same app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) when distributing both through Apple.
 
-## English listing draft
+## English listing
 
 **Name** — AeroBoard: Travel Board Games
 
@@ -44,7 +47,7 @@ Bring three tabletop games along for the trip. Play on the same device or connec
 
 Reversi is free. Flip discs against a friend on one screen, play on separate devices or challenge the built-in computer opponent.
 
-In Fleet Duel, hide three ships and take turns firing across two private charts. Look for ripples to track down the last ship.
+In Fleet Duel, hide three ships and take turns firing across two private charts. A ripple tells you a ship is close.
 
 In AeroRoute, two to four players compete for passengers across twelve cities. Choose one flight or pass. Everyone reveals their plans together. Share a device or play Nearby.
 

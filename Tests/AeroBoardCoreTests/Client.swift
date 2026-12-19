@@ -11,12 +11,16 @@ final class Client {
         let condition = NSCondition()
         var current: Screen?
         var offered = Set<String>()
+        var offeredToGroup = Set<String>()
         func accept(_ screen: Screen) {
             condition.lock()
             current = screen
             // Record even a one-frame invitation that a waiter might miss.
             let lobby = screen.nearby
             for peer in lobby?.peers ?? [] { offered.insert(peer.label) }
+            if screen.route?.canStart == true {
+                offeredToGroup.formUnion(lobby?.peers?.compactMap(\.token) ?? [])
+            }
             condition.broadcast()
             condition.unlock()
         }
@@ -39,6 +43,12 @@ final class Client {
         inbox.condition.lock()
         defer { inbox.condition.unlock() }
         return inbox.offered
+    }
+
+    var groupInvitations: Set<String> {
+        inbox.condition.lock()
+        defer { inbox.condition.unlock() }
+        return inbox.offeredToGroup
     }
 
     func close(keepFiles: Bool = false) {

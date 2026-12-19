@@ -99,6 +99,9 @@ final class RouteRoom {
     var empty: Bool { game == nil && links.isEmpty }
     var inviting: Bool { organizing && links.count < 3 }
     var organizing: Bool { game == nil && seat == 0 }
+    // A joined player has stopped advertising, but Bonjour can still return
+    // their old service when we start looking for the next guest.
+    var seatedServices: Set<String> { Set(links.compactMap { $0.radio.chosen?.name }) }
 
     func screen(search: Nearby? = nil) -> RouteScreen {
         let table = game.map {
