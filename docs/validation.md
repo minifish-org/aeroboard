@@ -10,6 +10,16 @@ The arm64 mobile app supports both iPhone and iPad. The Mac archive contains arm
 
 Xcode reported successful uploads at 23:28:25 for iOS and 23:30:01 for macOS. The system encryption implementations in Network, Security and CryptoKit were unchanged. We completed the encryption questionnaire for each build and added both to the existing internal group. At 23:35 the **AeroBoard Internal** builds table showed **Testing** for both 1.1 (13) rows. The group had one tester, with no change to membership. We did not request an external beta.
 
+At 23:39 the Mac TestFlight client offered **Update** for 1.1 (13), listed 7.5 MB and displayed the bilingual test notes. The installed beta was still 1.0 (12). We left the installation and automatic update settings untouched. The client check establishes availability. It does not verify the downloaded build or migration of that library.
+
+### Build 13 App Review
+
+All 78 archive inputs matched commit `0d12185`. The public support page, issue tracker and English and Simplified Chinese privacy texts responded with HTTP 200. Both policy texts matched the files in the signed apps. The US storefront displayed AeroBoard and App Store Connect listed mobile 1.0 (12) as Ready for Distribution before we submitted the update.
+
+At 23:37 on 21 December 2026, Singapore time, App Review recorded one item for iOS and iPadOS, **iOS App 1.1 (13) · Waiting for Review**. The mobile version retained automatic release after approval, immediate rollout and existing ratings. We saved English and Simplified Chinese notes and a Simplified Chinese listing with its own privacy link. The localized page uses the existing five iPhone and two iPad screenshots. The existing purchase, pricing and storefront selection stayed unchanged.
+
+The Mac 1.0 (12) submission was still waiting for review. We left it in place and distributed Mac 1.1 (13) only through internal TestFlight. A later Mac App Store update requires the current version to reach [Ready for Distribution](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/).
+
 ### Local test environment
 
 21 December 2026, Singapore time. The local UI runs below used the new source before the version bump, with the project still set to 1.0 (12). We used an M4 MacBook Air on macOS 27.2.1, Xcode 27.2 and Swift 6.4.2. We kept real player data separate using the testing app identifier and a fresh directory for each UI case. Local Network access was available. We left Wi-Fi and Bluetooth settings alone.

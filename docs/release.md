@@ -2,7 +2,7 @@
 
 Build 13 reached [internal TestFlight](validation.md#build-13-distribution) for iOS, iPadOS and macOS on 21 December 2026. It adds Simplified Chinese, sound effects and a shorter Resume list. AeroRoute now shows simultaneous flights and a breakdown of each airline’s fares and fees. Build 11 and later share the same Nearby lobby. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9.
 
-Both platforms use one App Store Connect record. Internal TestFlight distribution remains manual for the existing group. On 20 December 2026 we [submitted build 12](validation.md#app-store-submissions) for App Review. The iOS submission includes the first purchase. The Mac submission contains only the app. Both versions are set to [release automatically after approval](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/) with no scheduled delay. The local Xcode catalog remains separate from the App Store Connect product.
+Both platforms use one App Store Connect record. Internal TestFlight distribution remains manual for the existing group. On 20 December 2026 we [submitted build 12](validation.md#app-store-submissions) with the first purchase on mobile and the app alone on Mac. On 21 December the mobile 1.0 version was available and we [submitted mobile 1.1 (13)](validation.md#build-13-app-review) with [automatic release after approval](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/). Mac 1.0 remained in the review queue. Mac 1.1 went to internal TestFlight only. The local Xcode catalog remains separate from the App Store Connect product.
 
 ## Product
 
