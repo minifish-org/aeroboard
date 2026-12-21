@@ -179,9 +179,9 @@ struct Splash: View {
 struct FleetLegend: View {
     var body: some View {
         HStack(spacing: 10) {
-            mark(.water, "Miss")
-            mark(.ripple, "Ripple")
-            mark(.hit(3), "Hit")
+            mark(.water, String(localized: "Miss"))
+            mark(.ripple, String(localized: "Ripple"))
+            mark(.hit(3), String(localized: "Hit"))
         }.frame(maxWidth: .infinity, minHeight: 48)
             .background(Color(hex: 0x104660), in: .rect(cornerRadius: 15))
     }
@@ -332,7 +332,7 @@ struct FleetGrid: View {
                     .padding(2)
             }
         }.frame(width: pitch, height: pitch)
-        let description = label(at: i, shot: shot) + (last ? ", latest shot" : "")
+        let description = label(at: i, shot: shot) + (last ? String(localized: ", latest shot") : "")
         return Group {
             if interactive {
                 Button {
@@ -341,7 +341,7 @@ struct FleetGrid: View {
                     mark
                 }
                 .buttonStyle(Press())
-                .accessibilityHint(shot == nil ? "" : "Review this shot")
+                .accessibilityHint(shot == nil ? "" : String(localized: "Review this shot"))
                 .onHover { value in
                     if value { hover = i } else if hover == i { hover = nil }
                 }
@@ -357,11 +357,12 @@ struct FleetGrid: View {
         if let shot { return shot.description }
         if let layout {
             if let index = layout.ship(at: i) {
-                return FleetLayout.name(layout.ships[index].length) + (index == selectedShip ? ", selected" : "")
+                return FleetLayout.name(layout.ships[index].length)
+                    + (index == selectedShip ? String(localized: ", selected") : "")
             }
-            return "open water"
+            return String(localized: "open water")
         }
-        return i == target ? "aimed" : "untried"
+        return i == target ? String(localized: "aimed") : String(localized: "untried")
     }
 
     #if os(macOS)
@@ -379,9 +380,10 @@ struct FleetGrid: View {
 extension FleetShot {
     var description: String {
         switch reading {
-        case .water: "Miss"
-        case .ripple: "Ripple"
-        case .hit(let length): FleetLayout.name(length) + (sunk ? " sunk" : " hit")
+        case .water: String(localized: "Miss")
+        case .ripple: String(localized: "Ripple")
+        case .hit(let length):
+            FleetLayout.name(length) + (sunk ? String(localized: " sunk") : String(localized: " hit"))
         }
     }
 }

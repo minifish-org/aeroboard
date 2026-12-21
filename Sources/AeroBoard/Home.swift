@@ -23,7 +23,7 @@ struct GamePicker: View {
                                 )
                                 .accessibilityHidden(true)
                             }
-                            Text(kind.rawValue)
+                            Text(kind.title)
                         }
                         .font(.label(width >= 428 ? 16 : 15)).lineLimit(1).minimumScaleFactor(0.86)
                         .foregroundStyle(active ? Color.card : Color.ink)
@@ -60,7 +60,7 @@ struct Home: View {
             let spacing: CGFloat = compact ? 10 : 15
             // Center against the full menu, including the 44-point difficulty picker.
             // Fleet Duel has one fewer action. Changing tabs must not move the controls.
-            let rows: CGFloat = game.screen.games.isEmpty ? 2 : 3
+            let rows: CGFloat = game.screen.resumeGames.isEmpty ? 2 : 3
             let menu = primaryHeight + rows * (rowHeight + spacing) + 44 + 12
             if wide {
                 wideHome(size, menu: menu, spacing: spacing)
@@ -83,6 +83,7 @@ struct Home: View {
                 brand(large: true)
                 Spacer(minLength: 4)
                 gamePicker.frame(width: picker)
+                optionsMenu
                 HelpButton()
             }
             .frame(width: width)
@@ -103,11 +104,13 @@ struct Home: View {
         let gap: CGFloat = compact ? 10 : 18
         let margin: CGFloat = compact ? 8 : 18
         let remaining = size.height - 44 - tabHeight - 3 * gap - menu
-        let height = min(width * 2 / 3, max(width * 0.35, remaining - 2 * margin))
+        let minimumCover = width * (compact ? 0.28 : 0.35)
+        let height = min(width * 2 / 3, max(minimumCover, remaining - 2 * margin))
         return VStack(spacing: gap) {
             HStack {
                 brand(large: width >= 500)
                 Spacer()
+                optionsMenu
                 HelpButton().padding(.trailing, -7)
             }
             .frame(width: width)
@@ -138,6 +141,29 @@ struct Home: View {
         .id(game.selected)
     }
 
+    private var optionsMenu: some View {
+        Menu {
+            SoundToggle()
+            if !game.screen.games.isEmpty {
+                Button {
+                    game.page = .manage
+                } label: {
+                    Label("Manage saved games", systemImage: "tray.full")
+                }
+                .accessibilityIdentifier("Manage saved games")
+            }
+        } label: {
+            Image(systemName: "gearshape").font(.system(size: 22, weight: .medium))
+                .frame(width: 44, height: 44)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .foregroundStyle(Color.pine)
+        .accessibilityLabel("Options")
+        .accessibilityIdentifier("Options")
+    }
+
     private func brand(large: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "airplane")
@@ -162,26 +188,39 @@ struct Home: View {
             homeButton(
                 "Nearby", "person.3.fill",
                 subtitle: guest
-                    ? "Join any game for free by invitation"
-                    : "Invite friends or join any game",
+                    ? String(localized: "Join any game for free by invitation")
+                    : String(localized: "Invite friends or join any game"),
                 primary: true
             ) {
                 game.send(.nearby(game.selected))
             }
-            if !game.screen.games.isEmpty {
-                homeButton("Resume", "clock.arrow.circlepath") { game.page = .saves }
+            let games = game.screen.resumeGames
+            if let first = games.first {
+                let summary = games.count == 1 ? first.title : String(localized: "\(games.count) recent games")
+                homeButton("Resume", "clock.arrow.circlepath", subtitle: summary) {
+                    if games.count == 1 {
+                        game.open(first)
+                    } else {
+                        game.page = .saves
+                    }
+                }
             }
             if guest {
                 #if os(iOS)
                     homeButton(
                         "Unlock both games", "lock.open",
-                        subtitle: route ? "Invite friends or share one device" : "Invite friends · One-time purchase"
+                        subtitle: route
+                            ? String(localized: "Invite friends or share one device")
+                            : String(localized: "Invite friends · One-time purchase")
                     ) {
                         game.showUnlock = true
                     }
                 #endif
             } else if route {
-                homeButton("Same device", "arrow.triangle.2.circlepath", subtitle: "2–4 players · Pass and play") {
+                homeButton(
+                    "Same device", "arrow.triangle.2.circlepath",
+                    subtitle: String(localized: "2–4 players · Pass and play")
+                ) {
                     choosePlayers = true
                 }
                 .confirmationDialog("How many airlines?", isPresented: $choosePlayers, titleVisibility: .visible) {
@@ -191,7 +230,9 @@ struct Home: View {
                 }
             }
             if game.selected == .reversi {
-                homeButton("Same device", "rectangle.split.2x1.fill", subtitle: "Two players · One board") {
+                homeButton(
+                    "Same device", "rectangle.split.2x1.fill", subtitle: String(localized: "Two players · One board")
+                ) {
                     game.send(.sameDevice)
                 }
             }
@@ -207,7 +248,9 @@ struct Home: View {
                 .overlay { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) }
             }
             if game.screen.damaged > 0 {
-                Notice(text: "Couldn’t read \(game.screen.damaged) saved game(s). The files are unchanged.")
+                Notice(
+                    text: String(
+                        localized: "Couldn’t read \(game.screen.damaged) saved game(s). The files are unchanged."))
             }
         }
     }
@@ -222,11 +265,14 @@ struct Home: View {
         } label: {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(route ? "Build an airline" : "Hide three ships").font(.label(21))
+                    Text(route ? String(localized: "Build an airline") : String(localized: "Hide three ships")).font(
+                        .label(21))
                     Text(
                         route
-                            ? "Send one plane or pass. Win with the most ticket money after airport fees."
-                            : "Take turns firing. Follow the ripples to find and sink the other fleet."
+                            ? String(
+                                localized: "Send one plane or pass. Win with the most ticket money after airport fees.")
+                            : String(
+                                localized: "Take turns firing. Follow the ripples to find and sink the other fleet.")
                     )
                     .font(.system(size: 15)).foregroundStyle(Color.mutedInk)
                     .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
@@ -240,7 +286,7 @@ struct Home: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(Press())
-        .accessibilityLabel(route ? "AeroRoute rules" : "Fleet Duel rules")
+        .accessibilityLabel(route ? String(localized: "AeroRoute rules") : String(localized: "Fleet Duel rules"))
     }
 
     private func homeButton(
@@ -248,6 +294,7 @@ struct Home: View {
         primary: Bool = false, action: @escaping () -> Void
     ) -> some View {
         let bordered = !primary && title != "Play AI"
+        let label = LocalizedStringKey(title)
         return Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
@@ -255,7 +302,7 @@ struct Home: View {
                     .frame(width: 38, height: 38)
                     .foregroundStyle(primary ? Color.gold : Color.pine)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.label(21))
+                    Text(label).font(.label(21))
                     if let subtitle {
                         Text(subtitle)
                             .font(.system(size: 14, weight: .medium))
@@ -272,12 +319,15 @@ struct Home: View {
             .frame(height: primary ? primaryHeight : rowHeight)
             .foregroundStyle(primary ? Color.card : Color.ink)
             .background(primary ? Color.pine : Color.card, in: .rect(cornerRadius: 21))
-            .overlay { if bordered { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge) } }
+            .overlay {
+                if bordered { RoundedRectangle(cornerRadius: 21).strokeBorder(Color.edge).allowsHitTesting(false) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(Press())
-        .accessibilityLabel(title)
+        .accessibilityLabel(label)
         .accessibilityIdentifier(title)
+        .accessibilityValue(subtitle ?? "")
     }
 
     private var difficulty: some View {
@@ -298,7 +348,7 @@ struct Home: View {
                 }
                 .buttonStyle(Press())
                 .accessibilityIdentifier(level.name)
-                .accessibilityLabel(level.name + (selected ? ", selected" : ""))
+                .accessibilityLabel(level.name + (selected ? String(localized: ", selected") : ""))
             }
         }
         .accessibilityElement(children: .contain)
@@ -341,7 +391,7 @@ struct Cover: View {
                     colors: [.clear, Color(hex: 0x002E33).opacity(0.84)],
                     startPoint: UnitPoint(x: 0.5, y: 0.46), endPoint: .bottom)
                 HStack(alignment: .bottom, spacing: 0) {
-                    Text(kind.rawValue)
+                    Text(kind.title)
                         .font(.display(width * 0.131))
                         .tracking(-1.6)
                         .foregroundStyle(Color.paper)
@@ -372,7 +422,7 @@ struct Cover: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind.rawValue)
+        .accessibilityLabel(kind.title)
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -393,19 +443,29 @@ struct Cover: View {
 
     extension Store.ImportReport {
         var message: String {
-            if self == Self() { return "No games found. Choose the Matches folder from your old AeroBoard library." }
+            if self == Self() {
+                return String(localized: "No games found. Choose the Matches folder from your old AeroBoard library.")
+            }
             var lines: [String] = []
-            if imported > 0 { lines.append(imported == 1 ? "Imported 1 game." : "Imported \(imported) games.") }
-            if identical > 0 { lines.append("\(identical) already saved.") }
+            if imported > 0 {
+                lines.append(
+                    imported == 1
+                        ? String(localized: "Imported 1 game.") : String(localized: "Imported \(imported) games."))
+            }
+            if identical > 0 { lines.append(String(localized: "\(identical) already saved.")) }
             if conflicts > 0 {
                 lines.append(
-                    conflicts == 1 ? "Kept 1 different local copy." : "Kept \(conflicts) different local copies.")
+                    conflicts == 1
+                        ? String(localized: "Kept 1 different local copy.")
+                        : String(localized: "Kept \(conflicts) different local copies."))
             }
             if unreadable > 0 {
-                let files = unreadable == 1 ? "file" : "files"
-                lines.append("Skipped \(unreadable) unreadable or incompatible \(files).")
+                let files = unreadable == 1 ? String(localized: "file") : String(localized: "files")
+                lines.append(String(localized: "Skipped \(unreadable) unreadable or incompatible \(files)."))
             }
-            if failed > 0 { lines.append("Couldn’t save \(failed). Check free space and try again.") }
+            if failed > 0 {
+                lines.append(String(localized: "Couldn’t save \(failed). Check free space and try again."))
+            }
             return lines.joined(separator: " ")
         }
     }
@@ -414,9 +474,14 @@ struct Cover: View {
 struct LibraryPage: View {
     @Environment(Game.self) private var game
 
+    @State private var expanded = false
+    private var managing: Bool { game.page == .manage }
+
     var body: some View {
+        let active = game.screen.resumeGames
         VStack(spacing: 16) {
-            Header(title: "Saved games")
+            Header(title: managing ? String(localized: "Saved games") : String(localized: "Resume"))
+            if !game.screen.note.isEmpty { Notice(text: game.screen.note) }
             #if os(macOS)
                 if game.importing {
                     ProgressView("Checking saved games…")
@@ -428,46 +493,101 @@ struct LibraryPage: View {
             #endif
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    ForEach(game.screen.games) { item in
-                        let detail = item.detail
-                        Button {
-                            game.selected = item.kind
-                            game.page = .main
-                            game.send(.resume(item.id))
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.title).font(.label(17))
-                                    Text(detail).font(.system(size: 13)).foregroundStyle(Color.mutedInk)
+                    ForEach(active) { item in
+                        row(item, canHide: true)
+                    }
+                    if managing {
+                        let ids = Set(active.map(\.id))
+                        let other = game.screen.games.filter { !ids.contains($0.id) }
+                        if !other.isEmpty {
+                            Button {
+                                expanded.toggle()
+                            } label: {
+                                HStack {
+                                    Text("Other saves (\(other.count))")
+                                    Spacer()
+                                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                        .accessibilityHidden(true)
                                 }
-                                Spacer(minLength: 4)
-                                VStack(alignment: .trailing, spacing: 5) {
-                                    Text(item.score).font(.label(17))
-                                    Text(item.id.prefix(4).uppercased()).font(.system(size: 13, design: .monospaced))
-                                        .foregroundStyle(Color.mutedInk)
-                                }
-                                Image(systemName: "chevron.right").font(.label(14)).foregroundStyle(Color.pine)
+                                .font(.label(16)).foregroundStyle(Color.pine)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
-                            .padding(16)
-                            .background(Color.card, in: .rect(cornerRadius: 17))
-                            .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.edge) }
+                            .buttonStyle(Press())
+                            .accessibilityIdentifier("Other saves")
+                            .accessibilityValue(
+                                expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+                            if expanded {
+                                ForEach(other) { item in
+                                    row(item, canHide: false)
+                                }
+                            }
                         }
-                        .buttonStyle(Press())
-                        .accessibilityLabel(
-                            "\(item.title), \(detail), game \(item.id.prefix(4).uppercased()), \(item.scoreLabel)"
-                        )
                     }
                 }
             }
             #if os(macOS)
-                ActionButton(title: "Import saved games…", symbol: "square.and.arrow.down", primary: false) {
-                    game.showImport = true
+                if managing {
+                    ActionButton(
+                        title: String(localized: "Import saved games…"), symbol: "square.and.arrow.down", primary: false
+                    ) {
+                        game.showImport = true
+                    }
+                    .disabled(!game.canImport)
                 }
-                .disabled(!game.canImport)
             #endif
         }
         .padding(16)
         .frame(maxWidth: 520)
+        .onChange(of: active.isEmpty) { _, empty in
+            if empty && !managing { game.back() }
+        }
+    }
+
+    private func row(_ item: SavedGame, canHide: Bool) -> some View {
+        let code = String(item.id.prefix(4)).uppercased()
+        return HStack(spacing: 6) {
+            Button {
+                game.open(item)
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(item.title).font(.label(17))
+                        Text(item.detail).font(.system(size: 13)).foregroundStyle(Color.mutedInk)
+                    }
+                    Spacer(minLength: 4)
+                    VStack(alignment: .trailing, spacing: 5) {
+                        Text(item.score).font(.label(17))
+                        if item.isNearby {
+                            Text(code).font(.system(size: 13, design: .monospaced))
+                                .foregroundStyle(Color.mutedInk)
+                        }
+                    }
+                    Image(systemName: "chevron.right").font(.label(14)).foregroundStyle(Color.pine)
+                }
+                .padding(14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(Press())
+            .accessibilityLabel("\(item.title), \(item.detail), \(item.scoreLabel)")
+            .accessibilityValue(item.isNearby ? String(localized: "Game \(code)") : "")
+            if canHide {
+                Button {
+                    game.send(.hide(item.id))
+                } label: {
+                    Image(systemName: "archivebox").frame(width: 44, height: 44)
+                }
+                .buttonStyle(Press()).foregroundStyle(Color.pine)
+                .accessibilityLabel("Hide from Resume")
+                .accessibilityHint("You can reopen this game under Options, Manage saved games.")
+                .accessibilityIdentifier("Hide from Resume")
+                .help("Hide from Resume")
+                .padding(.trailing, 6)
+            }
+        }
+        .background(Color.card, in: .rect(cornerRadius: 17))
+        .overlay { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.edge).allowsHitTesting(false) }
     }
 }
 
@@ -475,7 +595,7 @@ struct RulesPage: View {
     @Environment(Game.self) private var game
     var body: some View {
         VStack(spacing: 12) {
-            Header(title: "How to play")
+            Header(title: String(localized: "How to play"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 19) {
                     if game.selected == .route {
@@ -485,29 +605,47 @@ struct RulesPage: View {
                         Text("Two players, two devices. Sink your opponent’s three ships first.")
                         FleetLegend()
                         rule(
-                            "Hide your ships",
-                            "Drag the Flagship (4 squares), Cutter (3) or Scout (2). You can also select a ship and tap open water to move it. Rotate turns the ship. Ships can touch but cannot overlap. Tap Ready to lock your fleet."
+                            String(localized: "Hide your ships"),
+                            String(
+                                localized:
+                                    "Drag the Flagship (4 squares), Cutter (3) or Scout (2). You can also select a ship and tap open water to move it. Rotate turns the ship. Ships can touch but cannot overlap. Tap Ready to lock your fleet."
+                            )
                         )
                         rule(
-                            "Two charts",
-                            "In a wide landscape window, aim on Targets and track incoming shots on My fleet. In a smaller window, switch charts with the two buttons."
+                            String(localized: "Two charts"),
+                            String(
+                                localized:
+                                    "In a wide landscape window, aim on Targets and track incoming shots on My fleet. In a smaller window, switch charts with the two buttons."
+                            )
                         )
                         rule(
-                            "Take a shot",
-                            "The inviter goes first. Choose a square on Targets, then tap Fire. Players alternate after every shot, even a hit. Tap a marker on your turn to review an earlier shot."
+                            String(localized: "Take a shot"),
+                            String(
+                                localized:
+                                    "The inviter goes first. Choose a square on Targets, then tap Fire. Players alternate after every shot, even a hit. Tap a marker on your turn to review an earlier shot."
+                            )
                         )
                         rule(
-                            "Follow the ripples",
-                            "A blue ripple means a ship is one square up, down, left or right. A white dot means clear water. A red cross marks a hit. Ripples still count damaged and sunken ships."
+                            String(localized: "Follow the ripples"),
+                            String(
+                                localized:
+                                    "A blue ripple means a ship is one square up, down, left or right. A white dot means clear water. A red cross marks a hit. Ripples still count damaged and sunken ships."
+                            )
                         )
                         rule(
-                            "Keep your fleet private",
-                            "Your fleet stays on your device. Each shot reveals just its result. Both layouts are checked and shown when the game ends. A rematch swaps who fires first."
+                            String(localized: "Keep your fleet private"),
+                            String(
+                                localized:
+                                    "Your fleet stays on your device. Each shot reveals just its result. Both layouts are checked and shown when the game ends. A rematch swaps who fires first."
+                            )
                         )
                         #if os(macOS)
                             rule(
-                                "Keyboard",
-                                "Use arrows and Return to place a ship or aim. Press R to rotate, S to shuffle and Space to fire. Escape goes back."
+                                String(localized: "Keyboard"),
+                                String(
+                                    localized:
+                                        "Use arrows and Return to place a ship or aim. Press R to rotate, S to shuffle and Space to fire. Escape goes back."
+                                )
                             )
                         #endif
                     } else {
@@ -515,24 +653,39 @@ struct RulesPage: View {
                         Text("Finish with more discs of your color. Black goes first.")
                         example
                         rule(
-                            "Same device",
-                            "Take turns on one board. Player 1 starts as Black. The highlighted score shows whose turn it is. A rematch swaps colors. On iPad, choose Face to face to read the score from both ends."
+                            String(localized: "Same device"),
+                            String(
+                                localized:
+                                    "Take turns on one board. Player 1 starts as Black. The highlighted score shows whose turn it is. A rematch swaps colors. On iPad, choose Face to face to read the score from both ends."
+                            )
                         )
                         rule(
-                            "Place a disc",
-                            "Choose a gold ring. Your new disc must trap at least one opposing disc in a straight line between two of yours."
+                            String(localized: "Place a disc"),
+                            String(
+                                localized:
+                                    "Choose a gold ring. Your new disc must trap at least one opposing disc in a straight line between two of yours."
+                            )
                         )
                         rule(
-                            "Flip every line",
-                            "All trapped discs change color, including diagonal lines. A gold dot marks the last move.")
+                            String(localized: "Flip every line"),
+                            String(
+                                localized:
+                                    "All trapped discs change color, including diagonal lines. A gold dot marks the last move."
+                            ))
                         rule(
-                            "Pass and finish",
-                            "If you have no legal move, you pass automatically. When neither side can play, count the discs. Equal scores are a draw."
+                            String(localized: "Pass and finish"),
+                            String(
+                                localized:
+                                    "If you have no legal move, you pass automatically. When neither side can play, count the discs. Equal scores are a draw."
+                            )
                         )
                         #if os(macOS)
                             rule(
-                                "Keyboard",
-                                "Use the arrows to move and Return to play. Escape goes back. Press ⌘R for a fresh board or ⌘N from Home to play AI."
+                                String(localized: "Keyboard"),
+                                String(
+                                    localized:
+                                        "Use the arrows to move and Return to play. Escape goes back. Press ⌘R for a fresh board or ⌘N from Home to play AI."
+                                )
                             )
                         #endif
                     }
@@ -541,7 +694,11 @@ struct RulesPage: View {
                 .padding(.horizontal, 5)
             }
             .scrollBounceBehavior(.basedOnSize)
-            PrivacyButton()
+            HStack {
+                SoundToggle().fixedSize()
+                Spacer()
+                PrivacyButton()
+            }
         }
         .padding(16)
         .frame(maxWidth: 520)

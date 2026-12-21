@@ -47,7 +47,8 @@ private struct Root: View {
             .fileDialogConfirmationLabel("Import")
             .fileDialogMessage("Choose your old AeroBoard Matches folder. Existing games will stay unchanged.")
         #endif
-        .onChange(of: phase) { _, phase in
+        .onChange(of: phase, initial: true) { _, phase in
+            game.setAudible(phase == .active)
             if phase == .background { game.send(.suspend(true)) }
             if phase == .active {
                 game.send(.suspend(false))
@@ -61,7 +62,7 @@ private struct Root: View {
     @ViewBuilder private var content: some View {
         switch game.page {
         case .rules: RulesPage()
-        case .saves: LibraryPage()
+        case .saves, .manage: LibraryPage()
         case .copy: CopyPage()
         case .main:
             if let room = game.screen.route, let table = room.table {
@@ -206,6 +207,39 @@ struct Header: View {
         .overlay {
             Text(title).font(.display(24)).lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 43)
                 .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+/// Small, on-demand receipt for comparing a recovered position in person.
+struct GameDetails: View {
+    let id, digest: String
+    @State private var showing = false
+
+    var body: some View {
+        Button {
+            showing = true
+        } label: {
+            Image(systemName: "info.circle").font(.label(18))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Press())
+        .accessibilityLabel("Game details")
+        .accessibilityIdentifier("Game details")
+        .popover(isPresented: $showing) {
+            VStack(spacing: 12) {
+                Text("Game \(id)").font(.display(22))
+                Text("Position code \(digest)").font(.system(.body, design: .monospaced))
+                    .accessibilityIdentifier("Position code")
+                Button("Done") { showing = false }
+                    .frame(minHeight: 44).keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("Close details")
+            }
+            .foregroundStyle(Color.ink)
+            .padding(18)
+            .background(Color.paper)
+            .presentationCompactAdaptation(.popover)
         }
     }
 }

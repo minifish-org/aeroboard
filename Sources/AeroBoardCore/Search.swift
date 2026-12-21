@@ -1,7 +1,6 @@
 enum Level: String, CaseIterable, Codable, Sendable {
     case easy, medium, hard
 
-    var name: String { rawValue.capitalized }
     var budget: (depth: Int, nodes: Int) {
         switch self {
         case .easy: (1, 128)

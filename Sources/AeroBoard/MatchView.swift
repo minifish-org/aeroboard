@@ -9,38 +9,43 @@ struct MatchView: View {
 
     private var headline: String {
         switch nearby?.state {
-        case .reconnecting: return "Reconnecting…"
-        case .synchronizing: return "Checking moves…"
-        case .offered: return "Rematch?"
-        case .paused where !table.finished || table.pending: return "Game paused"
+        case .reconnecting: return String(localized: "Reconnecting…")
+        case .synchronizing: return String(localized: "Checking moves…")
+        case .offered: return String(localized: "Rematch?")
+        case .paused where !table.finished || table.pending: return String(localized: "Game paused")
         default: break
         }
         if table.finished {
-            if table.pending { return "Confirming score…" }
+            if table.pending { return String(localized: "Confirming score…") }
             if table.sameDevice { return localResult(black: table.score(.black), white: table.score(.white)) }
             let mine = table.score(table.us)
             let other = table.score(table.us == .black ? .white : .black)
-            return mine == other ? "Draw" : (mine > other ? "You win" : "You lose")
+            return mine == other
+                ? String(localized: "Draw")
+                : (mine > other ? String(localized: "You win") : String(localized: "You lose"))
         }
-        if table.sameDevice { return table.turn.name + " to play" }
-        if table.pending { return "Confirming move…" }
-        if table.turn == table.us { return "Your turn" }
-        return table.level == nil ? "Opponent’s turn" : "AI is thinking…"
+        if table.sameDevice { return String(localized: "\(table.turn.name) to play") }
+        if table.pending { return String(localized: "Confirming move…") }
+        if table.turn == table.us { return String(localized: "Your turn") }
+        return table.level == nil ? String(localized: "Opponent’s turn") : String(localized: "AI is thinking…")
     }
 
     private var detail: String {
         if table.finished && !table.pending {
-            return "Final score  ·  Black \(table.score(.black))   White \(table.score(.white))"
+            return String(localized: "Final score  ·  Black \(table.score(.black))   White \(table.score(.white))")
         }
         switch nearby?.state {
-        case .reconnecting: return "Open game \(table.id) on both devices."
-        case .synchronizing: return "Comparing both saved games."
-        case .paused: return "Game \(table.id) · Move \(table.sequence)"
+        case .reconnecting: return String(localized: "Open game \(table.id) on both devices.")
+        case .synchronizing: return String(localized: "Comparing both saved games.")
+        case .paused: return String(localized: "Game \(table.id) · Move \(table.sequence)")
         default: break
         }
-        if let passed = table.passed { return "\(passed.name) had no move and passed" }
-        if let square = table.last, let side = table.lastSide { return "\(side.name) played \(coordinate(square))" }
-        return table.sameDevice || table.us == .black ? "Choose a gold ring to play" : "Black plays first"
+        if let passed = table.passed { return String(localized: "\(passed.name) had no move and passed") }
+        if let square = table.last, let side = table.lastSide {
+            return String(localized: "\(side.name) played \(coordinate(square))")
+        }
+        return table.sameDevice || table.us == .black
+            ? String(localized: "Choose a gold ring to play") : String(localized: "Black plays first")
     }
 
     var body: some View {
@@ -65,7 +70,9 @@ struct MatchView: View {
     }
 
     private var header: some View {
-        Header(title: nearby == nil ? "Reversi" : "Reversi · \(table.id)", help: true)
+        Header(
+            title: nearby == nil ? String(localized: "Reversi") : String(localized: "Reversi · \(table.id)"), help: true
+        )
     }
 
     private func status(_ compact: Bool) -> some View {
@@ -162,14 +169,15 @@ struct MatchView: View {
     }
 
     private func player(_ side: Side) -> String {
-        if table.sameDevice { return side == table.us ? "Player 1" : "Player 2" }
-        if side == table.us { return "You" }
-        return table.level.map { $0.name + " AI" } ?? "Opponent"
+        if table.sameDevice { return side == table.us ? String(localized: "Player 1") : String(localized: "Player 2") }
+        if side == table.us { return String(localized: "You") }
+        return table.level.map { $0.name + " AI" } ?? String(localized: "Opponent")
     }
 
     private func scoreLabel(_ side: Side) -> String {
         let count = table.score(side)
-        return "\(player(side)), \(side.name), \(count) " + (count == 1 ? "disc" : "discs")
+        return "\(player(side)), \(side.name), \(count) "
+            + (count == 1 ? String(localized: "disc") : String(localized: "discs"))
     }
 
     private func tally(_ side: Side) -> some View {
@@ -210,10 +218,12 @@ struct MatchView: View {
     }
 
     private var receipt: some View {
-        Text("Move \(table.sequence) · \(table.digest)")
-            .font(.system(size: 14, weight: .medium, design: .monospaced))
-            .foregroundStyle(Color.mutedInk)
-            .lineLimit(1).minimumScaleFactor(0.78)
+        HStack(spacing: 0) {
+            Text("Move \(table.sequence)").font(.label(15)).monospacedDigit()
+                .accessibilityIdentifier("Move count")
+            GameDetails(id: table.id, digest: table.digest)
+        }
+        .foregroundStyle(Color.mutedInk)
     }
 
     @ViewBuilder private func footer(canFace: Bool) -> some View {
@@ -222,7 +232,8 @@ struct MatchView: View {
             case nil:
                 if canFace {
                     ActionButton(
-                        title: faceToFace ? "Side by side" : "Face to face", symbol: "arrow.triangle.2.circlepath",
+                        title: faceToFace ? String(localized: "Side by side") : String(localized: "Face to face"),
+                        symbol: "arrow.triangle.2.circlepath",
                         primary: false
                     ) {
                         faceToFace.toggle()
@@ -236,15 +247,15 @@ struct MatchView: View {
                             .font(.label(15)).foregroundStyle(Color.mutedInk)
                     }
                     Spacer()
-                    ActionButton(title: "New game", symbol: "arrow.clockwise", primary: false) {
+                    ActionButton(title: String(localized: "New game"), symbol: "arrow.clockwise", primary: false) {
                         game.send(.rematch)
                     }
                     .frame(maxWidth: 158)
                     .keyboardShortcut("r", modifiers: .command)
                 }
             case .offered:
-                ActionButton(title: "Decline", primary: false) { game.send(.declineRematch) }
-                ActionButton(title: "Accept rematch") { game.send(.rematch) }
+                ActionButton(title: String(localized: "Decline"), primary: false) { game.send(.declineRematch) }
+                ActionButton(title: String(localized: "Accept rematch")) { game.send(.rematch) }
             case .offering:
                 Text("Rematch requested…").font(.label(17)).foregroundStyle(Color.pine)
             case .connected:
@@ -252,19 +263,20 @@ struct MatchView: View {
                     receipt
                     rematch
                 } else {
-                    Label("Connected", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(Color.pine).font(.label(15))
                     Spacer()
                     receipt
                 }
             default:
                 let paused = nearby?.state == .paused
                 if paused && table.finished && !table.pending { receipt }
-                ActionButton(title: paused ? "Reconnect" : "Stop searching", primary: paused) {
+                ActionButton(
+                    title: paused ? String(localized: "Reconnect") : String(localized: "Stop searching"),
+                    primary: paused
+                ) {
                     game.send(paused ? .reconnect : .pause)
                 }
                 if !table.finished {
-                    ActionButton(title: "Continue vs AI", primary: false) {
+                    ActionButton(title: String(localized: "Continue vs AI"), primary: false) {
                         // Stop recovery before asking for a separate local save.
                         // The worker rechecks that no human peer is connected.
                         if !paused { game.send(.pause) }
@@ -276,7 +288,7 @@ struct MatchView: View {
     }
 
     private var rematch: some View {
-        ActionButton(title: "Rematch", symbol: "arrow.clockwise") { game.send(.rematch) }
+        ActionButton(title: String(localized: "Rematch"), symbol: "arrow.clockwise") { game.send(.rematch) }
             .keyboardShortcut("r", modifiers: .command)
     }
 }
@@ -292,11 +304,12 @@ struct CopyPage: View {
                 "Start a separate game from this position against Medium AI. Your shared match stays saved. Moves in this copy can’t be merged back."
             )
             .font(.system(size: 17)).multilineTextAlignment(.center)
-            ActionButton(title: "Create AI copy") {
+            ActionButton(title: String(localized: "Create AI copy")) {
                 game.page = .main
                 game.send(.branch)
             }
-            ActionButton(title: "Cancel", primary: false) { game.back() }.keyboardShortcut(.cancelAction)
+            ActionButton(title: String(localized: "Cancel"), primary: false) { game.back() }.keyboardShortcut(
+                .cancelAction)
         }
         .padding(24)
         .frame(maxWidth: 460)

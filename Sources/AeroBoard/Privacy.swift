@@ -61,9 +61,10 @@ private struct Policy: View {
     }
 
     private nonisolated static func load() async -> [String] {
-        guard let url = Bundle.main.url(forResource: "Privacy", withExtension: "txt"),
+        let resource = Bundle.main.preferredLocalizations.first == "zh-Hans" ? "Privacy-zh-Hans" : "Privacy"
+        guard let url = Bundle.main.url(forResource: resource, withExtension: "txt"),
             let text = try? String(contentsOf: url, encoding: .utf8)
-        else { return ["See App Support on AeroBoard’s App Store page."] }
+        else { return [String(localized: "See App Support on AeroBoard’s App Store page.")] }
         return text.components(separatedBy: "\n\n")
     }
 }

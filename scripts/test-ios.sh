@@ -56,6 +56,10 @@ if [[ "${1:-}" == access ]]; then
     xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testGuestAccess
 elif [[ "${1:-}" == checkout-ui ]]; then
     xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testCheckout
+elif [[ "${1:-}" == experience ]]; then
+    xcodebuild test-without-building "${options[@]}" \
+        -only-testing:UITests/UITests/testChinesePlay -only-testing:UITests/UITests/testChineseGuest \
+        -only-testing:UITests/UITests/testResumeAndSound
 elif [[ "${1:-}" == home ]]; then
     xcodebuild test-without-building "${options[@]}" -only-testing:UITests/UITests/testHomeSwitching
 elif [[ "${1:-}" == route-local ]]; then

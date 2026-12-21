@@ -9,9 +9,9 @@ struct FleetLayout: Codable, Equatable, Sendable {
 
     static func name(_ length: Int) -> String {
         switch length {
-        case 4: "Flagship"
-        case 3: "Cutter"
-        default: "Scout"
+        case 4: String(localized: "Flagship")
+        case 3: String(localized: "Cutter")
+        default: String(localized: "Scout")
         }
     }
 

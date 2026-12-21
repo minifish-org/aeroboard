@@ -13,12 +13,13 @@ struct RouteResults: View {
             let width = min(size.width - 36, wide ? 1160 : grid ? 780 : 548)
             ScrollView {
                 VStack(spacing: wide ? 22 : 12) {
-                    Header(title: "Final standings")
+                    Header(title: String(localized: "Final standings"))
                     if wide {
-                        HStack(spacing: 22) {
+                        HStack(alignment: .top, spacing: 22) {
                             VStack(spacing: 16) {
                                 pass
                                 rematch
+                                lastFlights
                             }
                             .frame(width: width * 0.35)
                             VStack(alignment: .leading, spacing: 12) {
@@ -30,6 +31,7 @@ struct RouteResults: View {
                         if !grid { leaderboard }
                         rematch
                         RouteStandings(table: table, grid: grid)
+                        lastFlights
                     }
                 }
                 .frame(width: width)
@@ -40,11 +42,18 @@ struct RouteResults: View {
         }
     }
 
+    @ViewBuilder private var lastFlights: some View {
+        if !table.board.lastFlights.isEmpty {
+            Text("Last flights").font(.display(20))
+            RoundMap(board: table.board).frame(height: 225)
+        }
+    }
+
     private var leaderboard: some View {
         HStack(spacing: 6) {
             ForEach(table.board.ranking, id: \.self) { seat in
                 VStack(spacing: 3) {
-                    Text(table.seat == seat ? "You · P\(seat + 1)" : "P\(seat + 1)").font(.label(13))
+                    Text(table.seat == seat ? String(localized: "You · P\(seat + 1)") : "P\(seat + 1)").font(.label(13))
                     Text(table.board.scores[seat].description).font(.label(18))
                     Text(placeName(seat)).font(.label(12))
                 }
@@ -62,22 +71,28 @@ struct RouteResults: View {
     private func placeName(_ seat: Int) -> String {
         let rank = table.board.place(seat)
         let tied = table.board.airlines.indices.count { table.board.place($0) == rank } > 1
-        let ordinal = ["1st", "2nd", "3rd", "4th"][rank - 1]
-        return tied ? "Tied \(ordinal)" : "\(ordinal) place"
+        let ordinal = [
+            String(localized: "1st"), String(localized: "2nd"), String(localized: "3rd"), String(localized: "4th"),
+        ][rank - 1]
+        return tied ? String(localized: "Tied \(ordinal)") : String(localized: "\(ordinal) place")
     }
 
     private var pass: some View {
         let winners = table.board.winners
         let airline = table.board.airlines[winners[0]]
         let title =
-            winners.count > 1 ? "Shared victory" : table.seat == winners[0] ? "You win" : "P\(winners[0] + 1) wins"
+            winners.count > 1
+            ? String(localized: "Shared victory")
+            : table.seat == winners[0] ? String(localized: "You win") : String(localized: "P\(winners[0] + 1) wins")
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("AeroRoute", systemImage: "airplane")
                 Spacer()
                 let count = table.board.completed
-                Text("\(count) round\(count == 1 ? "" : "s") · \(table.digest)").monospaced()
-                    .accessibilityIdentifier("Route digest")
+                Text("Round \(count)").monospacedDigit()
+                if !table.local {
+                    GameDetails(id: table.id, digest: table.digest)
+                }
             }
             .font(.label(14)).foregroundStyle(Color.gold)
             HStack {
@@ -88,7 +103,9 @@ struct RouteResults: View {
             .lineLimit(1).minimumScaleFactor(0.7)
             if let end = table.board.end, end != .classic {
                 let reason =
-                    end == .covered ? "All passengers seated" : "Everyone passed · \(table.board.waiting) still waiting"
+                    end == .covered
+                    ? String(localized: "All passengers seated")
+                    : String(localized: "Everyone passed · \(table.board.waiting) still waiting")
                 Label(reason, systemImage: end == .covered ? "checkmark.circle.fill" : "forward.end.fill")
                     .font(.label(15)).accessibilityElement(children: .ignore)
                     .accessibilityLabel(reason).accessibilityIdentifier("Route ending")
@@ -98,7 +115,7 @@ struct RouteResults: View {
                 let me = table.board.airlines[seat]
                 HStack {
                     Label(
-                        "You · P\(seat + 1)" + (table.board.classic ? " · \(me.home.name)" : ""),
+                        String(localized: "You · P\(seat + 1)") + (table.board.classic ? " · \(me.home.name)" : ""),
                         systemImage: "person.crop.circle.fill")
                     Spacer(minLength: 4)
                     Text("\(placeName(seat)) · \(table.board.scores[seat].description)")
@@ -111,8 +128,12 @@ struct RouteResults: View {
             if winners.count > 1 {
                 Text(winners.map { "P\($0 + 1)" }.joined(separator: "  ·  ")).font(.label(17))
             } else if table.board.classic {
-                let cities = airline.airports.count == 1 ? "1 city" : "\(airline.airports.count) cities"
-                let hubs = airline.hubs.count == 1 ? "1 hub" : "\(airline.hubs.count) hubs"
+                let cities =
+                    airline.airports.count == 1
+                    ? String(localized: "1 city") : String(localized: "\(airline.airports.count) cities")
+                let hubs =
+                    airline.hubs.count == 1
+                    ? String(localized: "1 hub") : String(localized: "\(airline.hubs.count) hubs")
                 Text("P\(winners[0] + 1) · \(airline.home.name) · \(cities) · \(hubs)")
                     .font(.label(16))
                     .lineLimit(1).minimumScaleFactor(0.75)
@@ -123,8 +144,11 @@ struct RouteResults: View {
                         .font(.label(15)).foregroundStyle(Color.gold)
                 }
             } else {
-                let routes = airline.routes == 1 ? "1 route" : "\(airline.routes) routes"
-                let airports = airline.airports.count == 1 ? "1 airport" : "\(airline.airports.count) airports"
+                let routes =
+                    airline.routes == 1 ? String(localized: "1 route") : String(localized: "\(airline.routes) routes")
+                let airports =
+                    airline.airports.count == 1
+                    ? String(localized: "1 airport") : String(localized: "\(airline.airports.count) airports")
                 Text("P\(winners[0] + 1) · \(routes) · \(airports)")
                     .font(.label(15))
             }
@@ -144,20 +168,22 @@ struct RouteResults: View {
             HStack {
                 if table.local && !game.screen.access.canStart(.route) {
                     #if os(iOS)
-                        ActionButton(title: "Unlock to play again", symbol: "lock.open") { game.showUnlock = true }
+                        ActionButton(title: String(localized: "Unlock to play again"), symbol: "lock.open") {
+                            game.showUnlock = true
+                        }
                     #endif
                 } else if !room.votes.contains(room.seat) {
-                    ActionButton(title: "Rematch", symbol: "arrow.clockwise") { game.send(.rematch) }
+                    ActionButton(title: String(localized: "Rematch"), symbol: "arrow.clockwise") { game.send(.rematch) }
                         .keyboardShortcut("r", modifiers: .command)
                 }
                 if !room.votes.isEmpty {
-                    ActionButton(title: "Decline", primary: false) { game.send(.declineRematch) }
+                    ActionButton(title: String(localized: "Decline"), primary: false) { game.send(.declineRematch) }
                 }
             }
         } else if room.nearby?.state == .paused {
-            ActionButton(title: "Reconnect", symbol: "arrow.clockwise") { game.send(.reconnect) }
+            ActionButton(title: String(localized: "Reconnect"), symbol: "arrow.clockwise") { game.send(.reconnect) }
         } else {
-            ActionButton(title: "Stop reconnecting", primary: false) { game.send(.pause) }
+            ActionButton(title: String(localized: "Stop reconnecting"), primary: false) { game.send(.pause) }
         }
     }
 }
@@ -169,8 +195,8 @@ struct RouteStandings: View {
     var body: some View {
         let title =
             table.board.classic
-            ? "Classic · Game \(table.id) · \(table.board.completed)/15 rounds · \(table.digest)"
-            : "Game \(table.id) · Ticket fares − Airport fees"
+            ? String(localized: "Classic · Round \(table.board.completed)/15")
+            : String(localized: "Ticket fares − Airport fees")
         Text(title).font(.label(14)).foregroundStyle(Color.mutedInk)
         if !table.finished && table.board.classic {
             Text("The highest total wins after 15 rounds. Each plane adds $\(Airline.planeValue) to your assets.")
@@ -191,6 +217,9 @@ struct RouteStandings: View {
             ForEach(ranking, id: \.self) { seat in
                 summary(seat)
             }
+        }
+        if !table.board.lastFlights.isEmpty {
+            RoundBreakdown(board: table.board)
         }
         if !table.finished {
             let routes = RouteLine.all.filter { table.board.airlines[table.player].flights[$0.id] > 0 }
@@ -218,8 +247,12 @@ struct RouteStandings: View {
                     HStack {
                         Text(line.label).font(.label(16))
                         Spacer()
-                        Text(market.total == 1 ? "1 plane" : "\(market.planes[table.player]) of \(market.total) planes")
-                            .foregroundStyle(Color.mutedInk)
+                        Text(
+                            market.total == 1
+                                ? String(localized: "1 plane")
+                                : String(localized: "\(market.planes[table.player]) of \(market.total) planes")
+                        )
+                        .foregroundStyle(Color.mutedInk)
                         Text(market.fares(table.player).description).font(.label(16)).monospacedDigit()
                     }
                 }
@@ -235,19 +268,22 @@ struct RouteStandings: View {
             HStack {
                 Text("#\(place)").font(.label(15)).foregroundStyle(Color.card)
                     .frame(width: 34, height: 29).background(Color.airline(seat), in: .capsule)
-                Text("\(mine ? "You · " : "")P\(seat + 1)" + (table.board.classic ? " · \(airline.home.name)" : ""))
-                    .font(.label(18))
-                    .foregroundStyle(Color.airline(seat))
+                Text(
+                    (mine ? String(localized: "You · P\(seat + 1)") : "P\(seat + 1)")
+                        + (table.board.classic ? " · \(airline.home.name)" : "")
+                )
+                .font(.label(18))
+                .foregroundStyle(Color.airline(seat))
                 Spacer()
                 Text(table.board.scores[seat].description).font(.display(22))
             }
             .lineLimit(1).minimumScaleFactor(0.72)
             if table.board.classic {
                 HStack(spacing: 4) {
-                    component("Cash", airline.cash)
-                    component("Planes", airline.fleetValue)
-                    component("Airports", airline.airportValue)
-                    component("Routes", airline.routes)
+                    component(String(localized: "Cash"), airline.cash)
+                    component(String(localized: "Planes"), airline.fleetValue)
+                    component(String(localized: "Airports"), airline.airportValue)
+                    component(String(localized: "Routes"), airline.routes)
                 }
             } else {
                 let fares = table.board.scores[seat] + RouteMoney(dollars: airline.airportCost)
@@ -264,12 +300,15 @@ struct RouteStandings: View {
                         Text(table.board.changes[seat].signed).monospacedDigit()
                     }
                     .foregroundStyle(Color.mutedInk).font(.label(14))
+                    if !table.board.lastFlights.isEmpty {
+                        FlightAccount(board: table.board, seat: seat)
+                    }
                 }
             }
             if table.board.classic && table.board.completed > 0 {
                 let report = table.board.reports[seat]
                 Text(
-                    "Round \(table.board.completed)  ·  \(report.passengers) passenger\(report.passengers == 1 ? "" : "s")  ·  \(signedMoney(report.net))"
+                    "Round \(table.board.completed)  ·  Passengers \(report.passengers)  ·  \(signedMoney(report.net))"
                 )
                 .font(.label(14)).foregroundStyle(report.net < 0 ? Color.airline(1) : Color.pine)
                 .lineLimit(1).minimumScaleFactor(0.74)

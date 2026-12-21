@@ -1,3 +1,5 @@
+import Foundation
+
 /// Market and link order are shared by both rules versions. The 16 links are
 /// undirected. Stable indices keep orders small and settlement reproducible.
 enum RouteCity: Int, CaseIterable, Codable, Sendable {
@@ -21,7 +23,7 @@ enum RouteCity: Int, CaseIterable, Codable, Sendable {
     }
 
     var code: String { market.0 }
-    var name: String { market.1 }
+    var name: String { NSLocalizedString(market.1, comment: "Airport city") }
     var demand: Int { market.2 }
     var fee: Int { market.3 }
 }
@@ -249,6 +251,9 @@ struct RouteBoard: Equatable, Sendable {
     private(set) var end: End?
     private(set) var scores: [RouteMoney]
     private(set) var lastMoves: [RouteAction] = []
+    // Presentation data rebuilt from settled orders, never archived or signed.
+    private(set) var lastFlights: [RouteChange] = []
+    private(set) var lastFees: [Int] = []
     private(set) var changes: [RouteMoney] = []
     private(set) var reports: [RouteReport] = []
     var finished: Bool { end != nil }
@@ -291,6 +296,7 @@ struct RouteBoard: Equatable, Sendable {
             return
         }
         for i in airlines.indices { try validate(plans[i], for: i) }
+        let previousAirlines = airlines
         lastMoves = plans.map { $0[0] }
         for (i, move) in lastMoves.enumerated() {
             if case .fly(let index) = move { airlines[i].fly(RouteLine.all[index]) }
@@ -301,6 +307,13 @@ struct RouteBoard: Equatable, Sendable {
             lines.reduce(.zero) { $0 + $1.fares(seat) } - RouteMoney(dollars: airlines[seat].airportCost)
         }
         changes = zip(scores, previous).map(-)
+        lastFees = airlines.indices.map { airlines[$0].airportCost - previousAirlines[$0].airportCost }
+        lastFlights = lines.compactMap { market in
+            let pilots = lastMoves.indices.filter { lastMoves[$0] == .fly(market.line.id) }
+            guard !pilots.isEmpty else { return nil }
+            let before = RouteMarket(market.line, planes: previousAirlines.map { $0.flights[market.line.id] })
+            return RouteChange(before: before, after: market, pilots: pilots)
+        }
         completed += 1
         if lines.allSatisfy(\.full) { end = .covered }
         if lastMoves.allSatisfy({ $0 == .pass }) { end = .allPassed }

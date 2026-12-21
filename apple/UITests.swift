@@ -27,6 +27,10 @@ final class UITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
+        let chinese = name.contains("Chinese")
+        app.launchArguments = [
+            "-AppleLanguages", chinese ? "(zh-Hans)" : "(en)", "-AppleLocale", chinese ? "zh_CN" : "en_US",
+        ]
         #if os(macOS)
             let saves = desktopProfiles.appendingPathComponent("test-" + profileID)
             app.launchEnvironment["AEROBOARD_SAVES"] =
@@ -158,6 +162,17 @@ final class UITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    // Saving and publishing an accepted move can outlast the tap. Observe
+    // the new screen without issuing a second action or delaying a fast one.
+    private func waitForUpdate(_ ready: () -> Bool) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while Date() < deadline {
+            if ready() { return true }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        return ready()
+    }
+
     // Exercise empty padding with a single physical click, without an accessibility fallback.
     private func hit(_ name: String, x: CGFloat, y: CGFloat) {
         let button = app.buttons[name].firstMatch
@@ -170,7 +185,176 @@ final class UITests: XCTestCase {
         #endif
     }
 
+    func testChinesePlay() {
+        defer { app.terminate() }
+        #if os(macOS)
+            useWideLayout(false)
+        #endif
+        XCTAssertEqual(app.buttons["Play AI"].label, "人机对战")
+        XCTAssertEqual(app.buttons["Fleet Duel"].label, "海战棋")
+        XCTAssertEqual(app.buttons["AeroRoute"].label, "航线争夺战")
+        snapshot("Chinese home")
+        routeButton("Same device")
+        XCTAssertTrue(element("Game status").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Game status").label.contains("黑棋"))
+        XCTAssertTrue(element("C4").label.contains("可以落子"))
+        routeButton("C4")
+        XCTAssertTrue(waitForUpdate { element("Game status").label.contains("轮到白棋落子") })
+        snapshot("Chinese board")
+        routeButton("Back")
+        routeButton("Fleet Duel")
+        routeButton("How to play")
+        XCTAssertTrue(app.staticTexts["观察水波"].waitForExistence(timeout: 6))
+        routeButton("Privacy policy")
+        XCTAssertTrue(element("AeroBoard 隐私政策").waitForExistence(timeout: 5))
+        snapshot("Chinese privacy")
+        routeButton("Close privacy")
+        routeButton("Back")
+        routeButton("AeroRoute")
+        routeButton("Same device")
+        routeButton("4 人")
+        XCTAssertTrue(element("Chosen route").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Chosen route").displayedText.contains("曼谷"))
+        XCTAssertTrue(element("Route estimate").displayedText.contains("若其他人跳过"))
+        snapshot("Chinese route")
+        for seat in 1...4 {
+            if seat > 1 { routeButton("开始回合") }
+            routeButton("Send plane")
+            if seat < 4 {
+                XCTAssertTrue(element("Pass player").waitForExistence(timeout: 6))
+                XCTAssertFalse(element("Round P1").exists)
+                XCTAssertFalse(element("Round everyone").exists)
+                XCTAssertFalse(element("Fare split BKK–HKG").exists)
+            }
+        }
+        let split = element("Fare split BKK–HKG")
+        XCTAssertTrue(split.waitForExistence(timeout: 6))
+        XCTAssertTrue(split.displayedText.contains("6 名乘客"))
+        XCTAssertTrue(split.displayedText.contains("1 架，共 4 架"))
+        XCTAssertTrue(element("Round everyone").displayedText.contains("曼谷"))
+        XCTAssertTrue(split.displayedText.contains("$12"))
+        XCTAssertTrue(element("Round everyone").displayedText.contains("机场费 $3"))
+        snapshot("Chinese reveal")
+        XCTAssertTrue(gameWindow.frame.contains(split.frame), "Split \(split.frame) outside \(gameWindow.frame)")
+        routeButton("开始回合")
+        routeButton("Standings")
+        XCTAssertTrue(element("Fare split BKK–HKG").waitForExistence(timeout: 5))
+        routeButton("Done")
+
+        // Two contested routes need more room than one shared result. Scroll
+        // the breakdown on short displays and keep the next turn accessible.
+        for seat in 1...4 {
+            if seat > 1 { routeButton("开始回合") }
+            routeButton(seat <= 2 ? "Market SHA–TYO" : "Market BKK–KUL")
+            routeButton("Send plane")
+        }
+        let top = element("Fare split SHA–TYO")
+        let bottom = element("Fare split BKK–KUL")
+        let start = app.buttons["开始回合"]
+        XCTAssertTrue(top.waitForExistence(timeout: 6))
+        XCTAssertTrue(bottom.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.isHittable)
+        let original = start.frame
+        snapshot("Two contested routes")
+        if bottom.frame.maxY > original.minY {
+            #if os(macOS)
+                app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -520)
+            #else
+                app.scrollViews.firstMatch.swipeUp()
+            #endif
+            XCTAssertTrue(waitForUpdate { bottom.frame.maxY <= original.minY })
+            snapshot("Second fare split")
+        }
+        XCTAssertTrue(gameWindow.frame.contains(bottom.frame))
+        XCTAssertTrue(bottom.displayedText.contains("1 架，共 2 架"))
+        XCTAssertEqual(start.frame, original)
+        XCTAssertTrue(start.isHittable)
+        routeButton("Back")
+        resumeFromHome()
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS '黑白棋'")).firstMatch.waitForExistence(
+                timeout: 5))
+        XCTAssertFalse(app.buttons["导入存档…"].exists)
+        snapshot("Chinese saves")
+        let hide = app.buttons.matching(identifier: "Hide from Resume")
+        XCTAssertEqual(hide.count, 2)
+        hide.firstMatch.choose()
+        XCTAssertTrue(waitForUpdate { hide.count == 1 })
+        routeButton("Back")
+        showOtherSaves()
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS '航线争夺战'")).firstMatch.waitForExistence(timeout: 5))
+        snapshot("Chinese archive")
+    }
+
     #if os(iOS)
+        func testChineseGuest() {
+            defer { app.terminate() }
+            routeButton("Fleet Duel")
+            XCTAssertEqual(app.buttons["Unlock both games"].label, "解锁两款游戏")
+            routeButton("Unlock both games")
+            XCTAssertTrue(app.buttons["Restore purchases"].waitForExistence(timeout: 8))
+            XCTAssertEqual(app.buttons["Restore purchases"].label, "恢复购买")
+            snapshot("Chinese store")
+            routeButton("Close purchase")
+            routeButton("Nearby")
+            XCTAssertTrue(element("Waiting for invitation").waitForExistence(timeout: 10))
+            XCTAssertEqual(element("Waiting for invitation").displayedText, "正在等待邀请")
+            snapshot("Chinese guest lobby")
+        }
+
+        func testResumeAndSound() throws {
+            defer { app.terminate() }
+            routeButton("How to play")
+            let toggle = app.switches["Sound effects"].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+            let original = try XCTUnwrap(toggle.value as? String)
+            XCTAssertTrue(["0", "1"].contains(original))
+            let changed = original == "1" ? "0" : "1"
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                .withOffset(CGVector(dx: -24, dy: 0)).tap()
+            XCTAssertTrue(waitForUpdate { toggle.value as? String == changed })
+            app.terminate()
+            app.launch()
+            routeButton("How to play")
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            XCTAssertTrue(waitForUpdate { toggle.value as? String == changed })
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                .withOffset(CGVector(dx: -24, dy: 0)).tap()
+            XCTAssertTrue(waitForUpdate { toggle.value as? String == original })
+            routeButton("Back")
+            routeButton("Same device")
+            routeButton("C4")
+            XCTAssertTrue(waitForUpdate { element("Game status").label.contains("White to play") })
+            routeButton("Back")
+            routeButton("Play AI")
+            routeButton("New game")
+            routeButton("Back")
+            resumeFromHome()
+            let hide = app.buttons.matching(identifier: "Hide from Resume")
+            XCTAssertTrue(hide.firstMatch.waitForExistence(timeout: 6))
+            XCTAssertEqual(hide.count, 2)
+            snapshot("Only current slots")
+            hide.firstMatch.tap()
+            XCTAssertTrue(waitForUpdate { hide.count == 1 })
+            hide.firstMatch.tap()
+            XCTAssertTrue(app.buttons["Play AI"].waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["Resume"].exists)
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(app.buttons["Play AI"].waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["Resume"].exists)
+            showOtherSaves()
+            let board = app.buttons.matching(NSPredicate(format: "label CONTAINS 'White to play'")).firstMatch
+            XCTAssertTrue(board.waitForExistence(timeout: 6))
+            board.tap()
+            XCTAssertTrue(element("Game status").waitForExistence(timeout: 6))
+            XCTAssertTrue(element("Game status").label.contains("White to play"))
+            routeButton("Back")
+            resumeFromHome()
+            XCTAssertTrue(element("Game status").waitForExistence(timeout: 6))
+        }
+
         func testCheckout() throws {
             defer { app.terminate() }
             routeButton("Fleet Duel")
@@ -279,9 +463,7 @@ final class UITests: XCTestCase {
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
         checkPicker("Saved", saved: true)
         hit("Resume", x: 0.79, y: 0.86)
-        XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reversi'")).firstMatch.waitForExistence(
-                timeout: 4))
+        XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 6))
         app.buttons["Back"].choose()
         if supportsWideLayout {
             useWideLayout(true)
@@ -323,7 +505,7 @@ final class UITests: XCTestCase {
             let saves = profile.appendingPathComponent("Current")
             routeButton("Same device")
             routeButton("C4")
-            XCTAssertTrue(element("Game status").label.contains("White to play"))
+            XCTAssertTrue(waitForUpdate { element("Game status").label.contains("White to play") })
             routeButton("Back")
             XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
             app.terminate()
@@ -363,11 +545,7 @@ final class UITests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: saves.appendingPathComponent(name)), original)
             app.terminate()
             app.launch()
-            routeButton("Resume")
-            let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reversi'"))
-            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
-            XCTAssertEqual(rows.count, 1)
-            rows.firstMatch.click()
+            resumeFromHome()
             XCTAssertTrue(element("Game status").waitForExistence(timeout: 5))
             XCTAssertTrue(element("Game status").label.contains("White to play"))
         }
@@ -392,11 +570,13 @@ final class UITests: XCTestCase {
             for corner in ["A1", "H1", "A8", "H8"] {
                 XCTAssertTrue(window.frame.contains(element(corner).frame))
             }
+            let before = element("Game status").label
+            let moves = Set(legal.allElementsBoundByIndex.map(\.identifier))
             app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 5))
-            app.buttons["Resume"].click()
-            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Medium AI'")).firstMatch.click()
+            resumeFromHome()
             XCTAssertTrue(desktopTurn())
+            XCTAssertEqual(element("Game status").label, before)
+            XCTAssertEqual(Set(legal.allElementsBoundByIndex.map(\.identifier)), moves)
             for _ in 0..<60 {
                 if !desktopTurn() { break }
                 app.typeKey(.return, modifierFlags: [])
@@ -411,9 +591,9 @@ final class UITests: XCTestCase {
             app.buttons["Same device"].click()
             XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 6))
             app.buttons["C4"].click()
-            XCTAssertTrue(element("Game status").label.contains("White to play"))
+            XCTAssertTrue(waitForUpdate { element("Game status").label.contains("White to play") })
             app.typeKey(.return, modifierFlags: [])
-            XCTAssertTrue(element("Game status").label.contains("Black to play"))
+            XCTAssertTrue(waitForUpdate { element("Game status").label.contains("Black to play") })
             snapshot("Shared board on Mac")
             useWideLayout(true)
             XCTAssertLessThan(element("H1").frame.maxX, element("Game status").frame.minX)
@@ -444,7 +624,7 @@ final class UITests: XCTestCase {
             XCTAssertEqual(legal.count, 4)
             checkBoard()
             app.buttons["C4"].tap()
-            XCTAssertTrue(status.label.contains("White to play"))
+            XCTAssertTrue(waitForUpdate { status.label.contains("White to play") })
             XCTAssertEqual(legal.count, 3)
             XCTAssertTrue(element("C4").label.contains("Black"))
             snapshot("Same device")
@@ -472,13 +652,11 @@ final class UITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
             app.buttons["Resume"].tap()
-            let local = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reversi · Same device'")).firstMatch
-            XCTAssertTrue(local.waitForExistence(timeout: 6))
-            XCTAssertTrue(local.label.contains("White to play"))
-            local.tap()
+            XCTAssertTrue(status.waitForExistence(timeout: 6))
+            XCTAssertTrue(status.label.contains("White to play"))
             XCTAssertTrue(app.buttons["C3"].waitForExistence(timeout: 5))
             app.buttons["C3"].tap()
-            XCTAssertTrue(status.label.contains("Black to play"))
+            XCTAssertTrue(waitForUpdate { status.label.contains("Black to play") })
             XCTAssertTrue(element("C3").label.contains("White"))
             if isPad {
                 rotate(.landscapeRight)
@@ -526,7 +704,8 @@ final class UITests: XCTestCase {
                 XCTAssertEqual(legal.count, 4)
                 app.buttons["Back"].tap()
                 app.buttons["Resume"].tap()
-                XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "\(level) AI")).count, 2)
+                XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 6))
+                XCTAssertEqual(legal.count, 4)
                 app.buttons["Back"].tap()
             }
         }
@@ -554,9 +733,6 @@ final class UITests: XCTestCase {
             let resume = app.buttons["Resume"]
             XCTAssertTrue(resume.waitForExistence(timeout: 8))
             resume.tap()
-            let match = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Medium AI'")).firstMatch
-            XCTAssertTrue(match.waitForExistence(timeout: 5))
-            match.tap()
             XCTAssertTrue(f2.waitForExistence(timeout: 8))
             snapshot("Resumed")
             for _ in 0..<60 {
@@ -821,8 +997,7 @@ extension UITests {
                     _ = try await read("away")
                     app.launch()
                     XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 8))
-                    app.buttons["Resume"].choose()
-                    app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fleet Duel'")).firstMatch.choose()
+                    resumeFromHome()
                     _ = try await read("restored")
                     XCTAssertTrue(aim.waitForExistence(timeout: 15))
                     XCTAssertTrue(element("E1").label.contains("Ripple"))
@@ -847,9 +1022,7 @@ extension UITests {
             try publish("verified", "yes")
             let digest = try await read("fleet-final")
             XCTAssertTrue(element("Fleet status").label.contains("Victory"))
-            XCTAssertTrue(
-                app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", digest, digest))
-                    .firstMatch.exists)
+            checkDetails(digest)
             snapshot("Fleet result")
             app.buttons["Rematch"].choose()
             XCTAssertTrue(ready.waitForExistence(timeout: 12))
@@ -860,10 +1033,15 @@ extension UITests {
             XCTAssertFalse(app.buttons["Continue vs AI"].exists)
             snapshot("Fleet paused")
             app.buttons["Back"].choose()
-            app.buttons["Resume"].choose()
-            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fleet Duel'")).count, 2)
+            resumeFromHome()
+            XCTAssertTrue(app.buttons["Stop searching"].waitForExistence(timeout: 10))
+            XCTAssertFalse(element("Fleet status").label.contains("Victory"))
+            routeButton("Back")
+            showOtherSaves()
             snapshot("Fleet saves")
-            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Victory'")).firstMatch.choose()
+            let victory = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Victory'")).firstMatch
+            XCTAssertTrue(victory.waitForExistence(timeout: 6))
+            victory.choose()
             XCTAssertTrue(app.buttons["Reconnect"].waitForExistence(timeout: 8))
             XCTAssertTrue(element("Fleet status").label.contains("Victory"))
             return
@@ -874,10 +1052,10 @@ extension UITests {
             c4.tap()
             // The opening position also has legal moves. Wait for the peer's
             // reply before taking the baseline for all three interruptions.
-            let reply = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Move 2 · '")).firstMatch
+            let reply = app.staticTexts.matching(NSPredicate(format: "label == 'Move 2'")).firstMatch
             XCTAssertTrue(reply.waitForExistence(timeout: 12))
-            let receipt = reply.label
             XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 8))
+            let receipt = positionCode()
             snapshot("Shared")
             let available = Set(legal.allElementsBoundByIndex.map(\.identifier))
             XCTAssertEqual(available, ["C2", "D3", "E6", "F5"])
@@ -889,7 +1067,7 @@ extension UITests {
             app.activate()
             XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 20))
             _ = try await read("restored-1")
-            XCTAssertEqual(reply.label, receipt)
+            XCTAssertEqual(positionCode(), receipt)
             XCTAssertEqual(Set(legal.allElementsBoundByIndex.map(\.identifier)), available)
             for interruption in 2...3 {
                 app.terminate()
@@ -897,12 +1075,11 @@ extension UITests {
                 app.launch()
                 let resume = app.buttons["Resume"]
                 XCTAssertTrue(resume.waitForExistence(timeout: 8))
-                resume.tap()
                 try publish("resuming-\(interruption)", "yes")
-                app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nearby'")).firstMatch.tap()
+                resume.tap()
                 XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 25))
                 _ = try await read("restored-\(interruption)")
-                XCTAssertEqual(reply.label, receipt)
+                XCTAssertEqual(positionCode(), receipt)
                 XCTAssertEqual(Set(legal.allElementsBoundByIndex.map(\.identifier)), available)
             }
             snapshot("Reconnected")
@@ -926,9 +1103,15 @@ extension UITests {
             XCTAssertTrue(legal.firstMatch.waitForExistence(timeout: 10))
             app.buttons["Back"].tap()
             app.buttons["Resume"].tap()
-            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nearby'")).count, 2)
+            XCTAssertTrue(
+                app.buttons.matching(NSPredicate(format: "label CONTAINS 'Local copy'")).firstMatch.waitForExistence(
+                    timeout: 6))
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Nearby'")).count, 1)
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Local copy'")).count, 1)
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Final'")).firstMatch.exists)
             snapshot("Separate saves")
+            routeButton("Back")
+            showOtherSaves()
             app.buttons.matching(NSPredicate(format: "label CONTAINS 'Final'")).firstMatch.tap()
             XCTAssertTrue(app.buttons["Reconnect"].waitForExistence(timeout: 5))
             XCTAssertTrue(element("Game status").label.contains(final))
@@ -939,6 +1122,45 @@ extension UITests {
 }
 
 extension UITests {
+    private func resumeFromHome() {
+        let button = app.buttons["Resume"]
+        XCTAssertTrue(button.waitForExistence(timeout: 8))
+        #if os(macOS)
+            // XCTest can calculate an infinite automatic hit point after
+            // resizing the scroll area. Verify the actual row and pointer.
+            XCTAssertTrue(gameWindow.frame.contains(button.frame))
+            hit("Resume", x: 0.5, y: 0.5)
+        #else
+            button.tap()
+        #endif
+    }
+
+    private func showOtherSaves() {
+        let options = element("Options")
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.choose()
+        let manage = element("Manage saved games")
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        manage.choose()
+        let more = app.buttons["Other saves"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.choose()
+    }
+
+    private func positionCode() -> String {
+        XCTAssertFalse(element("Position code").exists)
+        routeButton("Game details")
+        let code = element("Position code")
+        XCTAssertTrue(code.waitForExistence(timeout: 6))
+        let message = code.displayedText
+        routeButton("Close details")
+        XCTAssertTrue(code.waitForNonExistence(timeout: 5))
+        return message
+    }
+
+    private func checkDetails(_ digest: String) {
+        XCTAssertTrue(positionCode().contains(digest))
+    }
     private func routeButton(_ id: String, timeout: TimeInterval = 8) {
         let button = app.buttons[id].firstMatch
         if !button.exists && !button.waitForExistence(timeout: timeout) {
@@ -1029,11 +1251,7 @@ extension UITests {
         XCTAssertFalse(estimate.exists)
         snapshot("Route handoff")
         routeButton("Back")
-        routeButton("Resume")
-        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'AeroRoute'")).firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout: 6))
-        snapshot("Route library")
-        first.choose()
+        resumeFromHome()
         XCTAssertTrue(element("Pass player").waitForExistence(timeout: 6))
         XCTAssertTrue(element("Pass player").displayedText.contains("2"))
         routeButton("Start turn")
@@ -1044,6 +1262,9 @@ extension UITests {
         routeButton("Start turn")
         XCTAssertTrue(element("Your airline").displayedText.contains("You · P3"))
         routeButton("Pass round")
+        XCTAssertTrue(element("Round P1").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Round P1").displayedText.contains("+$3"))
+        snapshot("Round one reveal")
         routeButton("Start turn")
         XCTAssertTrue(element("Route round").displayedText.contains("Round 2"))
         XCTAssertTrue(element("Waiting passengers").displayedText.contains("85"))
@@ -1079,6 +1300,10 @@ extension UITests {
         XCTAssertTrue(element("Route unavailable").displayedText.contains("BKK"))
         snapshot("Route missing airport")
         routeButton("Pass round")
+        XCTAssertTrue(element("Fare split BKK–HKG").waitForExistence(timeout: 6))
+        XCTAssertTrue(element("Fare split BKK–HKG").displayedText.contains("$12"))
+        XCTAssertTrue(element("Round P1").displayedText.contains("−$4"))
+        snapshot("Competition reveal")
         for _ in 0..<3 {
             routeButton("Start turn")
             routeButton("Pass round")
@@ -1164,13 +1389,7 @@ extension UITests {
                 app.terminate()
                 _ = try await read("away")
                 app.launch()
-                routeButton("Resume")
-                let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'AeroRoute'")).firstMatch
-                XCTAssertTrue(first.waitForExistence(timeout: 8))
-                XCTAssertTrue(first.label.contains("You · P1"))
-                XCTAssertTrue(first.label.contains("Your score $0"))
-                snapshot("Flight saved")
-                first.choose()
+                resumeFromHome()
                 _ = try await read("rejoined")
                 XCTAssertTrue(element("Locked plan").waitForExistence(timeout: 8))
                 XCTAssertTrue(element("Your airline").displayedText.contains("You · P1"))
@@ -1205,7 +1424,8 @@ extension UITests {
         }
         try publish("complete", "yes")
         let digest = try await read("digest")
-        XCTAssertTrue(element("Route digest").displayedText.contains(digest))
+        XCTAssertTrue(gameWindow.frame.contains(app.buttons["Rematch"].frame))
+        checkDetails(digest)
         routeButton("Rematch")
         XCTAssertTrue(app.buttons["Send plane"].waitForExistence(timeout: 15))
         XCTAssertTrue(element("Chosen route").displayedText.contains("Hong Kong"))

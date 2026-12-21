@@ -1,6 +1,5 @@
 enum Side: String, Codable, Sendable {
     case black, white
-    var name: String { self == .black ? "Black" : "White" }
     var other: Self { self == .black ? .white : .black }
     var index: Int { self == .black ? 0 : 1 }
 }

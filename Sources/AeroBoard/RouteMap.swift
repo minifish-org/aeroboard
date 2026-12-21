@@ -13,7 +13,7 @@ extension Color {
 
 extension RouteCity {
     /// Diagram coordinates, matching the links on the original concept map.
-    fileprivate func point(_ size: CGSize) -> CGPoint {
+    func point(_ size: CGSize) -> CGPoint {
         let p: (CGFloat, CGFloat) =
             switch self {
             case .pek: (0.11, 0.08)
@@ -47,7 +47,7 @@ struct RouteMap: View {
             let scale = min(1.5, max(0.9, min(size.width / 375, size.height / 280)))
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in
-                    coast(&context, size)
+                    Self.coast(&context, size)
                     for line in RouteLine.all {
                         draw(line, in: &context, size: size, scale: scale)
                     }
@@ -94,15 +94,21 @@ struct RouteMap: View {
         let other = board.airlines.indices.filter { $0 != player }.reduce(0) {
             $0 + board.airlines[$1].flights[line.id]
         }
-        let status = board.classic ? "" : ", \(board.market(line).waiting) waiting"
+        let status = board.classic ? "" : String(localized: ", \(board.market(line).waiting) waiting")
         return
-            "\(line.a.name) to \(line.b.name), \(line.demand) passengers\(status), your planes \(mine), competing planes \(other)"
+            String(
+                localized:
+                    "\(line.a.name) to \(line.b.name), \(line.demand) passengers\(status), your planes \(mine), competing planes \(other)"
+            )
     }
 
     private func airportDescription(_ city: RouteCity) -> String {
-        if city == airline.home { return "\(city.name), your base, P\(player + 1), routes" }
-        let fee = airline.airports.contains(city) ? "your airport" : "airport $\(city.fee)"
-        return "\(city.name), \(fee)" + (airline.hubs.contains(city) ? ", hub" : "") + ", routes"
+        if city == airline.home { return String(localized: "\(city.name), your base, P\(player + 1), routes") }
+        let fee =
+            airline.airports.contains(city)
+            ? String(localized: "your airport") : String(localized: "airport $\(city.fee)")
+        return "\(city.name), \(fee)" + (airline.hubs.contains(city) ? String(localized: ", hub") : "")
+            + String(localized: ", routes")
     }
 
     private func marker(_ line: RouteLine, _ scale: CGFloat) -> some View {
@@ -190,7 +196,7 @@ struct RouteMap: View {
     }
 
     /// The coast is decorative. City positions follow the route diagram.
-    private func coast(_ context: inout GraphicsContext, _ size: CGSize) {
+    static func coast(_ context: inout GraphicsContext, _ size: CGSize) {
         let shapes: [[(CGFloat, CGFloat)]] = [
             [
                 (0, 0), (0.59, 0), (0.61, 0.06), (0.56, 0.16), (0.50, 0.13), (0.48, 0.045), (0.4, 0.11), (0.29, 0.15),

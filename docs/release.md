@@ -1,6 +1,6 @@
-# AeroBoard 1.0 release checklist
+# AeroBoard 1.1 release checklist
 
-Build 12 reached [internal TestFlight](validation.md#build-12-distribution) on 19 December 2026 for iOS, iPadOS and macOS. It keeps seated AeroRoute guests out of the invitation list. Build 11 and later share the same Nearby lobby. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9.
+Build 13 reached [internal TestFlight](validation.md#build-13-distribution) for iOS, iPadOS and macOS on 21 December 2026. It adds Simplified Chinese, sound effects and a shorter Resume list. AeroRoute now shows simultaneous flights and a breakdown of each airline’s fares and fees. Build 11 and later share the same Nearby lobby. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9.
 
 Both platforms use one App Store Connect record. Internal TestFlight distribution remains manual for the existing group. On 20 December 2026 we [submitted build 12](validation.md#app-store-submissions) for App Review. The iOS submission includes the first purchase. The Mac submission contains only the app. Both versions are set to [release automatically after approval](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/) with no scheduled delay. The local Xcode catalog remains separate from the App Store Connect product.
 
@@ -13,7 +13,7 @@ Both platforms use one App Store Connect record. Internal TestFlight distributio
 | App Store Apple ID | `6849515137` |
 | Bundle ID and SKU | `org.minifish.aeroboard` |
 | Categories | Games / Board / Strategy |
-| Version | 1.0 (12) |
+| Version | 1.1 (13) |
 | iOS and iPadOS | Free download with one optional purchase |
 | Availability | 141 storefronts selected at submission. Local rating and distribution rules apply. |
 | macOS | Permanently free, no purchase UI, StoreKit observer or receipt requirement |
@@ -26,6 +26,7 @@ Both platforms use one App Store Connect record. Internal TestFlight distributio
 | Description | Invite friends to Fleet Duel and AeroRoute. |
 | App Support | [AeroBoard support](https://github.com/minifish-org/aeroboard/blob/main/SUPPORT.md) |
 | Privacy policy | [AeroBoard privacy policy](https://raw.githubusercontent.com/minifish-org/aeroboard/main/apple/Privacy.txt) |
+| Simplified Chinese privacy policy | [AeroBoard 隐私政策](https://raw.githubusercontent.com/minifish-org/aeroboard/main/Sources/AeroBoard/Privacy-zh-Hans.txt) |
 
 Use the iPhone and iPad build for the purchase. Keep each [localized purchase description](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) within 45 characters. Friends playing together do not need Family Sharing. One Mac or one unlocked mobile device invites up to three mobile guests. The mobile purchase does not transfer to the guests’ accounts. Keep the mobile app and Mac version in the [same app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) when distributing both through Apple.
 
@@ -62,6 +63,24 @@ Use the same introduction and game descriptions. Replace the final two paragraph
 All three games are free on Mac. Invite friends using iPhone, iPad or Mac, including friends using the free mobile version. Play Reversi or AeroRoute on the same Mac, or give everyone a private screen with Nearby.
 
 Games save on each device. To resume a shared game, bring the same players and devices back together. Nearby needs Wi-Fi and Local Network access.
+
+## Version 1.1 listing
+
+The primary language remains English (US). The Simplified Chinese name is **AeroBoard：旅行桌游** and the subtitle is **黑白棋、海战棋与航线争夺战**. Keep the original screenshot sets for iPhone and iPad until localized replacements are available.
+
+### What’s new
+
+- Play in English or Simplified Chinese. AeroBoard follows your preferred language.
+- Hear discs flip, shots land and planes take off. Turn sound effects on or off in Options.
+- Resume shows up to three recent games. If you have just one, it opens right away. Find older games and results under Options → Manage saved games.
+- In AeroRoute, watch everyone’s flights appear together and see how shared fares and airport fees affected each player’s score.
+
+### 此版本的新增内容
+
+- 新增简体中文，游戏会根据设备的语言偏好显示中文或英文。
+- 落子、翻棋、开火和飞机起飞都有了音效。可在首页的“选项”里开关游戏音效。
+- “继续游戏”最多显示三局，只有一局时点一下就能接着玩。旧对局和已结束的比赛仍可在“选项”中的“管理存档”里找到。
+- 航线争夺战会同时揭晓各家的航班。回合结束后，可以查看每家的票款分成、机场费用和得分变化。
 
 ## Review notes for the shared lobby build
 

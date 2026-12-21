@@ -7,7 +7,9 @@ struct NearbyPage: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Header(title: game.screen.route == nil || lobby.state == .comparing ? "Nearby" : "AeroRoute")
+            Header(
+                title: game.screen.route == nil || lobby.state == .comparing
+                    ? String(localized: "Nearby") : String(localized: "AeroRoute"))
             ScrollView {
                 VStack(spacing: 18) {
                     if !note.isEmpty { Notice(text: note) }
@@ -18,13 +20,15 @@ struct NearbyPage: View {
                     case .connected:
                         if let room = game.screen.route { party(room) }
                     case .contacting:
-                        Text("Contacting \(lobby.name ?? "player")…").font(.display(24))
+                        Text("Contacting \(lobby.name ?? String(localized: "player"))…").font(.display(24))
                         cancel
                     case .comparing:
                         if let code = lobby.code { compare(code) }
                     case .paused:
                         Text("Nearby paused").font(.display(25))
-                        ActionButton(title: "Try again", symbol: "arrow.clockwise") { game.send(.reconnect) }
+                        ActionButton(title: String(localized: "Try again"), symbol: "arrow.clockwise") {
+                            game.send(.reconnect)
+                        }
                     default:
                         Text("Checking the match…").font(.label(19))
                         cancel
@@ -47,8 +51,10 @@ struct NearbyPage: View {
                     VStack(spacing: 5) {
                         Image(systemName: seat < room.count ? "airplane" : "plus")
                             .font(.label(19))
-                        Text(seat == room.seat ? "You · P\(seat + 1)" : "P\(seat + 1)").font(.label(14))
-                            .lineLimit(1).minimumScaleFactor(0.76)
+                        Text(seat == room.seat ? String(localized: "You · P\(seat + 1)") : "P\(seat + 1)").font(
+                            .label(14)
+                        )
+                        .lineLimit(1).minimumScaleFactor(0.76)
                     }
                     .frame(maxWidth: .infinity, minHeight: 62)
                     .foregroundStyle(seat < room.count ? Color.card : Color.mutedInk)
@@ -56,7 +62,8 @@ struct NearbyPage: View {
                 }
             }
             if room.canStart, let roster = room.roster {
-                ActionButton(title: "Start with \(room.count) players", symbol: "airplane.departure") {
+                ActionButton(title: String(localized: "Start with \(room.count) players"), symbol: "airplane.departure")
+                {
                     game.send(.depart(roster))
                 }
             } else {
@@ -73,7 +80,9 @@ struct NearbyPage: View {
     }
 
     private var cancel: some View {
-        ActionButton(title: lobby.incoming == true ? "Decline" : "Cancel", primary: false) {
+        ActionButton(
+            title: lobby.incoming == true ? String(localized: "Decline") : String(localized: "Cancel"), primary: false
+        ) {
             game.send(.decline)
         }
     }
@@ -103,7 +112,9 @@ struct NearbyPage: View {
         Text("Open Nearby from any game. Turn on Wi-Fi and allow Local Network access on each device.")
             .font(.system(size: 15)).foregroundStyle(Color.mutedInk)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-        ActionButton(title: "Search again with a new name", symbol: "arrow.clockwise", primary: false) {
+        ActionButton(
+            title: String(localized: "Search again with a new name"), symbol: "arrow.clockwise", primary: false
+        ) {
             game.send(.reconnect)
         }
     }
@@ -157,7 +168,9 @@ struct NearbyPage: View {
                     .accessibilityLabel("Invite \(player.label)")
                     .accessibilityIdentifier("Invite \(player.label)")
                 } else {
-                    Notice(text: "Two players share \(player.label). Ask one to search again for a new name.")
+                    Notice(
+                        text: String(
+                            localized: "Two players share \(player.label). Ask one to search again for a new name."))
                 }
             }
         } else {
@@ -171,9 +184,10 @@ struct NearbyPage: View {
         Image(systemName: "lock.shield.fill")
             .font(.system(size: 38)).foregroundStyle(Color.pine)
         VStack(spacing: 5) {
-            Text(game.screen.kind.rawValue).font(.display(30))
+            Text(game.screen.kind.title).font(.display(30))
                 .accessibilityIdentifier("Invitation game")
-            Text(incoming ? "Invitation from" : "Inviting").font(.label(16)).foregroundStyle(Color.mutedInk)
+            Text(incoming ? String(localized: "Invitation from") : String(localized: "Inviting")).font(.label(16))
+                .foregroundStyle(Color.mutedInk)
             Text(lobby.name ?? "").font(.display(26))
         }
         Text(code)
@@ -185,7 +199,7 @@ struct NearbyPage: View {
             .accessibilityLabel(code)
             .accessibilityIdentifier("Pairing code")
         Text(
-            "Compare all 12 characters in person. Confirm only if both screens show \(game.screen.kind.rawValue) and the same code."
+            "Compare all 12 characters in person. Confirm only if both screens show \(game.screen.kind.title) and the same code."
         )
         .font(.system(size: 17))
         .fixedSize(horizontal: false, vertical: true)
@@ -193,7 +207,10 @@ struct NearbyPage: View {
         if lobby.confirmed == true {
             Text("Waiting for the other player…").font(.label(16)).foregroundStyle(Color.pine)
         } else {
-            ActionButton(title: incoming ? "Accept & verify" : "Codes match", symbol: "checkmark") {
+            ActionButton(
+                title: incoming ? String(localized: "Accept & verify") : String(localized: "Codes match"),
+                symbol: "checkmark"
+            ) {
                 game.send(.confirm(code))
             }
         }

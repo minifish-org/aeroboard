@@ -10,8 +10,11 @@
         var body: some View {
             VStack(spacing: 12) {
                 HStack {
-                    Text(shop.access == .full ? "All games unlocked" : "Unlock both games")
-                        .font(.display(25)).accessibilityAddTraits(.isHeader)
+                    Text(
+                        shop.access == .full
+                            ? String(localized: "All games unlocked") : String(localized: "Unlock both games")
+                    )
+                    .font(.display(25)).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 5)
                     Button {
                         dismiss()
@@ -30,11 +33,13 @@
                         }
                         .allowsHitTesting(false)
                         VStack(alignment: .leading, spacing: 12) {
-                            benefit("person.3.fill", "Invite friends to Fleet Duel and AeroRoute. They join for free.")
-                            benefit("ipad", "Play AeroRoute with 2–4 people on one device.")
+                            benefit(
+                                "person.3.fill",
+                                String(localized: "Invite friends to Fleet Duel and AeroRoute. They join for free."))
+                            benefit("ipad", String(localized: "Play AeroRoute with 2–4 people on one device."))
                         }
                         if shop.access == .full {
-                            ActionButton(title: "Start playing", symbol: "checkmark") { dismiss() }
+                            ActionButton(title: String(localized: "Start playing"), symbol: "checkmark") { dismiss() }
                         } else {
                             actions
                         }
@@ -67,17 +72,19 @@
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if shop.busy || shop.loading {
-                    ProgressView(shop.busy ? "Checking purchase…" : "Getting price…")
-                        .frame(minHeight: 48)
+                    ProgressView(
+                        shop.busy ? String(localized: "Checking purchase…") : String(localized: "Getting price…")
+                    )
+                    .frame(minHeight: 48)
                 } else if let product = shop.product {
-                    ActionButton(title: "Buy once · \(product.displayPrice)", symbol: "lock.open") {
+                    ActionButton(title: String(localized: "Buy once · \(product.displayPrice)"), symbol: "lock.open") {
                         Task { await shop.buy { try await purchase($0) } }
                     }
                 } else {
                     Text("The App Store is unavailable. Reversi and invitations still work.")
                         .multilineTextAlignment(.center).font(.label(14))
                         .fixedSize(horizontal: false, vertical: true)
-                    ActionButton(title: "Try again", symbol: "arrow.clockwise") {
+                    ActionButton(title: String(localized: "Try again"), symbol: "arrow.clockwise") {
                         Task { await shop.loadPrice() }
                     }
                 }

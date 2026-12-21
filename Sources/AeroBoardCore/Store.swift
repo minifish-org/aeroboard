@@ -95,10 +95,39 @@ struct Store: Sendable {
         return .reversi(file.data)
     }
 
+    /// A device-local visibility marker. Never rewrite a game's bytes or
+    /// modification date, even for old formats or pending signed actions.
+    func setHidden(_ hidden: Bool, id: Bytes) throws {
+        guard id.count == 16 else { throw GameError.damaged }
+        let marker = directory.appending(path: id.hex + ".hidden")
+        if hidden {
+            let fd = open(marker.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
+            guard fd >= 0 else {
+                if errno == EEXIST && Self.isMarker(marker) { return }
+                throw GameError.conflict
+            }
+            close(fd)
+        } else if FileManager.default.fileExists(atPath: marker.path) {
+            guard Self.isMarker(marker) else { throw GameError.conflict }
+            guard unlink(marker.path) == 0 || errno == ENOENT else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+    }
+
+    private static func isMarker(_ url: URL) -> Bool {
+        guard url.pathExtension == "hidden",
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        else { return false }
+        return values.isRegularFile == true && values.fileSize == 0
+    }
+
     func list() throws -> Library {
         guard FileManager.default.fileExists(atPath: directory.path) else { return Library() }
         let urls = try FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey])
+        let hidden = Set(
+            urls.filter(Self.isMarker).map { $0.deletingPathExtension().lastPathComponent })
         var entries: [(Date, SavedGame)] = []
         var damaged = 0
         for file in urls where file.pathExtension == "json" {
@@ -110,7 +139,9 @@ struct Store: Sendable {
                 damaged += 1
                 continue
             }
-            entries.append((values.contentModificationDate ?? .distantPast, match.summary))
+            var item = match.summary
+            item.hidden = hidden.contains(item.id)
+            entries.append((values.contentModificationDate ?? .distantPast, item))
         }
         entries.sort { ($0.0, $0.1.id) > ($1.0, $1.1.id) }
         return Library(games: entries.map(\.1), damaged: damaged)

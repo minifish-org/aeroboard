@@ -152,7 +152,9 @@ final class RouteRoom {
 
     func fail(_ error: Error) {
         stop(.leave)
-        note = (error as? GameError)?.errorDescription ?? "Couldn’t save this game. Reopen it from Home."
+        note =
+            (error as? GameError)?.errorDescription
+            ?? String(localized: "Couldn’t save this game. Reopen it from Home.")
     }
 
     private func receiver(_ id: UUID) -> (Radio.Event) -> Void {
@@ -200,7 +202,7 @@ final class RouteRoom {
         case .pause:
             guard key != nil else { return }
             stop(.leave)
-            note = "Reconnect when everyone is ready."
+            note = String(localized: "Reconnect when everyone is ready.")
         case .reconnect:
             guard key != nil, active == nil else { return }
             note = ""
@@ -239,7 +241,7 @@ final class RouteRoom {
                 link.radio.stop()
                 links.removeAll { $0 === link }
                 if seat == 0 { try updateRoster() } else { roster = nil }
-                note = "A player left. You can invite again."
+                note = String(localized: "A player left. You can invite again.")
             } else {
                 try lost(link)
             }

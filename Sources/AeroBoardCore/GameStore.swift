@@ -54,7 +54,7 @@
 
         private func receive(_ result: VerificationResult<Transaction>) async {
             guard case .verified(let transaction) = result else {
-                message = "The App Store couldn’t verify this purchase. Try restoring purchases."
+                message = String(localized: "The App Store couldn’t verify this purchase. Try restoring purchases.")
                 return
             }
             guard Self.isPack(transaction) else { return }
@@ -86,7 +86,7 @@
         func buy(using purchase: @MainActor (Product) async throws -> Product.PurchaseResult) async {
             guard !busy, access == .free, let product else { return }
             guard AppStore.canMakePayments else {
-                message = "Purchases are restricted on this device."
+                message = String(localized: "Purchases are restricted on this device.")
                 return
             }
             busy = true
@@ -95,14 +95,14 @@
             do {
                 switch try await purchase(product) {
                 case .success(let result): await receive(result)
-                case .pending: message = "Waiting for approval. You can keep playing."
+                case .pending: message = String(localized: "Waiting for approval. You can keep playing.")
                 case .userCancelled: break
-                @unknown default: message = "Check your purchase with the App Store."
+                @unknown default: message = String(localized: "Check your purchase with the App Store.")
                 }
             } catch StoreKitError.userCancelled {
                 return
             } catch {
-                message = "The purchase couldn’t be completed. Check your connection and try again."
+                message = String(localized: "The purchase couldn’t be completed. Check your connection and try again.")
             }
         }
 
@@ -115,11 +115,11 @@
             do {
                 try await AppStore.sync()
                 await refresh()
-                if access == .free { message = "No purchase was found for this Apple Account." }
+                if access == .free { message = String(localized: "No purchase was found for this Apple Account.") }
             } catch StoreKitError.userCancelled {
                 return
             } catch {
-                message = "Couldn’t restore purchases. Check your connection and try again."
+                message = String(localized: "Couldn’t restore purchases. Check your connection and try again.")
             }
         }
     }

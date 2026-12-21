@@ -26,41 +26,50 @@ struct FleetView: View {
 
     private var heading: String {
         switch lobby.state {
-        case .reconnecting: return "Reconnecting…"
-        case .synchronizing: return "Checking shots…"
-        case .offered: return "Rematch?"
-        case .paused where !table.finished: return "Game paused"
+        case .reconnecting: return String(localized: "Reconnecting…")
+        case .synchronizing: return String(localized: "Checking shots…")
+        case .offered: return String(localized: "Rematch?")
+        case .paused where !table.finished: return String(localized: "Game paused")
         default: break
         }
-        if table.finished { return sea.winner == table.us ? "Victory" : "Defeat" }
-        if placing { return "Hide your fleet" }
-        if waiting { return "Fleet locked" }
-        if sea.winner != nil { return "Checking fleets…" }
-        if sea.target != nil { return sea.turn == table.us ? "Incoming shot" : "Shot away" }
-        return sea.turn == table.us ? "Your turn" : "Opponent’s turn"
+        if table.finished { return sea.winner == table.us ? String(localized: "Victory") : String(localized: "Defeat") }
+        if placing { return String(localized: "Hide your fleet") }
+        if waiting { return String(localized: "Fleet locked") }
+        if sea.winner != nil { return String(localized: "Checking fleets…") }
+        if sea.target != nil {
+            return sea.turn == table.us ? String(localized: "Incoming shot") : String(localized: "Shot away")
+        }
+        return sea.turn == table.us ? String(localized: "Your turn") : String(localized: "Opponent’s turn")
     }
 
     private var detail: String {
-        if lobby.state == .reconnecting { return "Open Fleet Duel \(table.id) on both devices." }
+        if lobby.state == .reconnecting { return String(localized: "Open Fleet Duel \(table.id) on both devices.") }
         if table.finished {
             return
-                "Your hits \(sea.hits(table.us))   Their hits \(sea.hits(table.us.other))   ·   \(sea.shots.count) shots"
+                String(
+                    localized:
+                        "Your hits \(sea.hits(table.us))   Their hits \(sea.hits(table.us.other))   ·   \(sea.shots.count) shots"
+                )
         }
         if !note.isEmpty { return note }
-        if !linked { return "Both players need to open game \(table.id)." }
-        if placing { return placementHint.isEmpty ? "Drag a ship or select it and tap open water." : placementHint }
-        if waiting { return "Waiting for the other player to get ready." }
-        if sea.winner != nil { return "Verifying both starting positions." }
+        if !linked { return String(localized: "Both players need to open game \(table.id).") }
+        if placing {
+            return placementHint.isEmpty
+                ? String(localized: "Drag a ship or select it and tap open water.") : placementHint
+        }
+        if waiting { return String(localized: "Waiting for the other player to get ready.") }
+        if sea.winner != nil { return String(localized: "Verifying both starting positions.") }
         if let target, let previous = shots(mine: false).first(where: { $0.square == target }) {
-            let hint = previous.reading == .ripple ? " · A ship is one square away" : ""
+            let hint = previous.reading == .ripple ? String(localized: " · A ship is one square away") : ""
             return "\(FleetLayout.coordinate(target)) · \(previous.description)\(hint)"
         }
         if let shot = sea.shots.last {
-            let actor = shot.shooter == table.us ? "You" : "Opponent"
+            let actor = shot.shooter == table.us ? String(localized: "You") : String(localized: "Opponent")
             let location = FleetLayout.coordinate(shot.square)
             return "\(actor) · \(location) · \(shot.description)"
         }
-        return sea.turn == table.us ? "Choose a square, then tap Fire." : "The other player fires first."
+        return sea.turn == table.us
+            ? String(localized: "Choose a square, then tap Fire.") : String(localized: "The other player fires first.")
     }
 
     var body: some View {
@@ -101,7 +110,7 @@ struct FleetView: View {
     }
 
     private var header: some View {
-        Header(title: "Fleet Duel · \(table.id)", help: true).frame(height: 44)
+        Header(title: String(localized: "Fleet Duel · \(table.id)"), help: true).frame(height: 44)
     }
 
     private func status(compact: Bool) -> some View {
@@ -122,7 +131,7 @@ struct FleetView: View {
         let gap: CGFloat = compact ? 8 : 14
         let titleHeight: CGFloat = !note.isEmpty ? 78 : compact ? 53 : 59
         let barHeight: CGFloat = compact ? 53 : 60
-        let occupied = 44 + titleHeight + barHeight + 48 + 24 + gap * 5 + 12
+        let occupied = 44 + titleHeight + barHeight + 48 + 24 + gap * 5 + 32
         let width = min(size.width - (size.width >= 600 ? 48 : 24), max(185, size.height - occupied), 860)
         let controls = min(size.width - 28, max(width, 346))
         return VStack(spacing: gap) {
@@ -142,7 +151,7 @@ struct FleetView: View {
                     }
                 }
             controlsRow.frame(height: 48)
-            receipt.frame(height: 24)
+            receipt.frame(height: 44)
         }
         .frame(width: controls)
     }
@@ -185,10 +194,11 @@ struct FleetView: View {
     }
 
     private func chartTitle(mine: Bool) -> some View {
-        let title = mine ? "My fleet" : "Targets"
+        let title = mine ? String(localized: "My fleet") : String(localized: "Targets")
         let caption =
             placing && !mine
-            ? (table.us == .black ? "You fire first" : "They fire first") : count(mine: mine)
+            ? (table.us == .black ? String(localized: "You fire first") : String(localized: "They fire first"))
+            : count(mine: mine)
         return HStack(spacing: 8) {
             Label(title, systemImage: mine ? "ferry.fill" : "scope")
                 .font(.label(20))
@@ -205,7 +215,7 @@ struct FleetView: View {
     }
 
     private func grid(width: CGFloat, mine: Bool, paired: Bool) -> some View {
-        let title = mine ? "My fleet" : "Targets"
+        let title = mine ? String(localized: "My fleet") : String(localized: "Targets")
         let primary = mine == placing
         let editable = mine ? canPlace : table.canAim
         return FleetGrid(
@@ -225,7 +235,7 @@ struct FleetView: View {
 
     private func count(mine: Bool) -> String {
         let hits = sea.hits(mine ? table.us.other : table.us)
-        return mine ? "\(9-hits) of 9 intact" : "\(hits) of 9 hits"
+        return mine ? String(localized: "\(9-hits) of 9 intact") : String(localized: "\(hits) of 9 hits")
     }
 
     private var selector: some View {
@@ -250,7 +260,7 @@ struct FleetView: View {
                 }
                 .buttonStyle(Press())
                 .accessibilityIdentifier(title)
-                .accessibilityLabel("\(title), \(length) squares")
+                .accessibilityLabel(String(localized: "\(title), \(length) squares"))
                 .accessibilityAddTraits(selected == index ? .isSelected : [])
                 .disabled(!canPlace)
             }
@@ -259,8 +269,8 @@ struct FleetView: View {
 
     private var charts: some View {
         HStack(spacing: 8) {
-            chartButton("Targets", mine: false, icon: "scope")
-            chartButton("My fleet", mine: true, icon: "ferry.fill")
+            chartButton(String(localized: "Targets"), mine: false, icon: "scope")
+            chartButton(String(localized: "My fleet"), mine: true, icon: "ferry.fill")
         }
     }
 
@@ -294,33 +304,37 @@ struct FleetView: View {
         HStack(spacing: 8) {
             switch lobby.state {
             case .paused:
-                ActionButton(title: "Reconnect", symbol: "arrow.clockwise") { game.send(.reconnect) }
+                ActionButton(title: String(localized: "Reconnect"), symbol: "arrow.clockwise") { game.send(.reconnect) }
             case .reconnecting, .synchronizing:
-                ActionButton(title: "Stop searching", primary: false) { game.send(.pause) }
+                ActionButton(title: String(localized: "Stop searching"), primary: false) { game.send(.pause) }
             case .offered:
-                ActionButton(title: "Decline", primary: false) { game.send(.declineRematch) }
-                ActionButton(title: "Accept rematch") { game.send(.rematch) }
+                ActionButton(title: String(localized: "Decline"), primary: false) { game.send(.declineRematch) }
+                ActionButton(title: String(localized: "Accept rematch")) { game.send(.rematch) }
             case .offering:
                 Text("Rematch requested…").font(.label(17)).foregroundStyle(Color.pine)
             default:
                 if table.finished {
-                    ActionButton(title: "Rematch", symbol: "arrow.clockwise") { game.send(.rematch) }
+                    ActionButton(title: String(localized: "Rematch"), symbol: "arrow.clockwise") { game.send(.rematch) }
                         .keyboardShortcut("r", modifiers: .command)
                 } else if placing {
-                    ActionButton(title: "Shuffle", symbol: "shuffle", primary: false) { move(.shuffled()) }
-                        .keyboardShortcut("s", modifiers: [])
-                    ActionButton(title: "Rotate", symbol: "rotate.right", primary: false) {
+                    ActionButton(title: String(localized: "Shuffle"), symbol: "shuffle", primary: false) {
+                        move(.shuffled())
+                    }
+                    .keyboardShortcut("s", modifiers: [])
+                    ActionButton(title: String(localized: "Rotate"), symbol: "rotate.right", primary: false) {
                         move(table.layout.rotated(selected))
                     }
                     .keyboardShortcut("r", modifiers: [])
-                    ActionButton(title: "Ready", symbol: "checkmark") {
+                    ActionButton(title: String(localized: "Ready"), symbol: "checkmark") {
                         placementHint = ""
                         game.send(.lockFleet(table.position.id))
                     }
                 } else if showMine && !waiting {
-                    ActionButton(title: "Back to targets", symbol: "scope") { showMine = false }
+                    ActionButton(title: String(localized: "Back to targets"), symbol: "scope") { showMine = false }
                 } else if table.canAim {
-                    let name = aim.map { "Fire at " + FleetLayout.coordinate($0) } ?? "Select a target"
+                    let name =
+                        aim.map { String(localized: "Fire at \(FleetLayout.coordinate($0))") }
+                        ?? String(localized: "Select a target")
                     ActionButton(title: name, symbol: "scope") {
                         if let aim { game.send(.fire(table.position, aim)) }
                     }
@@ -328,7 +342,7 @@ struct FleetView: View {
                     .disabled(aim == nil).opacity(aim == nil ? 0.65 : 1)
                 } else if waiting {
                     ActionButton(
-                        title: showMine ? "Hide my fleet" : "Check my fleet",
+                        title: showMine ? String(localized: "Hide my fleet") : String(localized: "Check my fleet"),
                         symbol: showMine ? "eye.slash" : "eye", primary: false
                     ) { showMine.toggle() }
                 } else {
@@ -339,24 +353,15 @@ struct FleetView: View {
     }
 
     private var receipt: some View {
-        HStack(spacing: 5) {
-            if !linked && lobby.state == .paused && table.finished {
-                Label("Saved", systemImage: "checkmark.circle")
-            } else if linked {
-                Label("Connected", systemImage: "checkmark.circle.fill")
+        HStack(spacing: 4) {
+            if placing {
+                Text(table.us == .black ? String(localized: "You fire first") : String(localized: "They fire first"))
             } else {
-                Text(lobby.state == .paused ? "Paused" : "Fleet Duel")
+                if !table.finished { Text("\(sea.shots.count) shots") }
+                GameDetails(id: table.id, digest: table.digest)
             }
-            Spacer(minLength: 2)
-            Text(
-                placing
-                    ? (table.us == .black ? "You fire first" : "They fire first")
-                    : "\(sea.shots.count) shots · \(table.digest)"
-            )
-            .font(.system(size: 13, weight: .medium, design: .monospaced))
         }
         .font(.label(14)).foregroundStyle(Color.mutedInk)
-        .lineLimit(1).minimumScaleFactor(0.76)
     }
 
     private func tap(_ square: Int) {
@@ -380,7 +385,7 @@ struct FleetView: View {
     private func move(_ next: FleetLayout?) {
         guard canPlace else { return }
         guard let next else {
-            placementHint = "Ships can’t overlap. Try another square."
+            placementHint = String(localized: "Ships can’t overlap. Try another square.")
             return
         }
         placementHint = ""

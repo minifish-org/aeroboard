@@ -15,6 +15,10 @@ if [[ "${1:-}" == fleet || "${1:-}" == route ]]; then
     exit
 fi
 test_name=testDesktop
+if [[ "${1:-}" == experience ]]; then
+    test_name=testChinesePlay
+    shift
+fi
 if [[ "${1:-}" == import ]]; then
     test_name=testImportSavedGames
     shift
@@ -36,7 +40,7 @@ if [[ "${1:-}" == offline ]]; then
     mkdir -p "$root"
     profile="$(mktemp -d "$root/offline.XXXXXXXX")"
     AEROBOARD_SAVES="$profile" /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' \
-        "$app/Contents/MacOS/AeroBoard" >"$profile/app.log" 2>&1 &
+        "$app/Contents/MacOS/AeroBoard" -AppleLanguages '(en)' -AppleLocale en_US >"$profile/app.log" 2>&1 &
     pid=$!
     function stop_test_window() {
         if jobs -pr | grep -qx "$pid"; then kill -TERM "$pid"; fi

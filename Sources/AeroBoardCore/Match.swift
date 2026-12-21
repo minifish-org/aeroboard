@@ -5,15 +5,16 @@ enum GameError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .illegal: "That action isn’t available on this turn."
-        case .version: "Use the same version of AeroBoard on both devices."
-        case .identity: "Couldn’t verify this player. Check the other device."
-        case .invalid: "The latest move or message couldn’t be verified."
-        case .divergent: "The two histories disagree. Your save is intact. Check the game ID on both devices."
-        case .damaged: "This save is damaged or needs another version of AeroBoard."
-        case .conflict: "Another window changed this save. Go Home and reopen it."
-        case .timeout: "The other player didn’t respond."
-        case .unavailable: "Check Wi-Fi and Local Network permission, then try again."
+        case .illegal: String(localized: "That action isn’t available on this turn.")
+        case .version: String(localized: "Use the same version of AeroBoard on both devices.")
+        case .identity: String(localized: "Couldn’t verify this player. Check the other device.")
+        case .invalid: String(localized: "The latest move or message couldn’t be verified.")
+        case .divergent:
+            String(localized: "The two histories disagree. Your save is intact. Check the game ID on both devices.")
+        case .damaged: String(localized: "This save is damaged or needs another version of AeroBoard.")
+        case .conflict: String(localized: "Another window changed this save. Go Home and reopen it.")
+        case .timeout: String(localized: "The other player didn’t respond.")
+        case .unavailable: String(localized: "Check Wi-Fi and Local Network permission, then try again.")
         }
     }
 }

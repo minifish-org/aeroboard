@@ -1,6 +1,6 @@
 # AeroBoard support
 
-[Report a problem or ask a question](https://github.com/minifish-org/aeroboard/issues/new) · [Privacy policy](apple/Privacy.txt) · [Game rules](README.md#play)
+[简体中文](#中文帮助) · [Report a problem or ask a question](https://github.com/minifish-org/aeroboard/issues/new) · [Privacy policy](apple/Privacy.txt) · [Game rules](README.md#play)
 
 GitHub issues are public. Please include the game, app version, device model, OS version and the steps that led to the problem. Leave out your name, Apple Account, receipts, pairing codes, device identifiers and saved game files. A save can contain the private key that identifies you in a match.
 
@@ -23,9 +23,15 @@ Use the Apple Account that made the purchase. Connect to the internet and open *
 
 If a purchase is waiting for approval, let the organizer approve it. If a price is unavailable, try again with an internet connection. You can still play Reversi and accept invitations. Apple handles [purchase history](https://support.apple.com/118212) and [refund requests](https://support.apple.com/118223).
 
+## Language and sound
+
+AeroBoard uses English or Simplified Chinese according to your device’s language preferences. Use the gear on Home to turn **Sound effects** on or off. You can also adjust the switch under **How to play**. On iPhone and iPad check Silent Mode and your audio output if you hear no sound.
+
 ## Recover a game
 
-Choose **Resume** on each original device. Select the same four-character game and keep it open. If prompted, tap **Reconnect**. In AeroRoute every original player must return. Keep the app installed while troubleshooting. Purchases and matches are separate, and restoring a purchase cannot recover deleted saves.
+From Home choose **Resume**. One game opens directly. If you see a list, select the matching four-character game on each original device and keep it open. If prompted, tap **Reconnect**. In AeroRoute every original player must return. Keep the app installed while troubleshooting. Purchases and matches are separate, and restoring a purchase cannot recover deleted saves.
+
+**Resume** shows up to three recent games. Only the newest game in each local mode qualifies. Nearby games and AI copies count separately. When the last game finishes, **Resume** disappears. To put a game aside, use the archive button next to it. To find a hidden or older game, use the gear on Home and choose **Manage saved games → Other saves**. This is also where you can review a finished result. Hiding a game leaves its file and the other players’ copies intact.
 
 If no names appear, check that both devices have the same lobby version, both players have opened **Nearby**, Wi-Fi is on and Local Network permission is allowed. The list updates automatically. If you see **Waiting for an invitation**, keep the screen open and have your friend invite your name. **Search again with a new name** changes the name your friend needs to select. Never confirm a code that differs from your friend’s screen.
 
@@ -34,3 +40,17 @@ If no names appear, check that both devices have the same lobby version, both pl
 From Home choose **File → Import Saved Games…** (⇧⌘I), even if **Resume** is missing. Select your previous **Matches** folder and click **Import**. If needed, press ⇧⌘G in the picker and paste `~/Library/Application Support/org.minifish.aeroboard/Matches/`. You can also select your own private backup of that folder.
 
 The app checks each game before copying it. Originals stay in place. If another version of the same game is already on this Mac, the current copy wins. Keep both copies private. You can retry an import without creating duplicates.
+
+## 中文帮助
+
+从 1.1 版开始，AeroBoard 根据设备的语言偏好显示简体中文或英文。点首页的齿轮可以开关**游戏音效**。如果听不到声音，请检查 iPhone 或 iPad 的静音模式和音频输出设备。
+
+**找回对局**　首页的**继续游戏**最多显示三局，只有一局时会直接打开。点齿轮，选择**管理存档 → 其他存档**，可以打开更早的对局、找回隐藏的存档或查看已结束的比赛。隐藏对局会保留原文件。排查问题时请保留 App 和存档。
+
+**附近联机**　每台设备都要打开 Wi-Fi，允许访问本地网络，并进入**附近联机**。一人选择游戏并邀请朋友。双方当面核对游戏名称和全部 12 个配对字符。确认一致后，受邀者选择**接受并核验**，邀请者选择**配对码一致**。中断后，原来的玩家需在各自的原设备上打开同一局，必要时点**重新连接**。
+
+**购买与恢复**　黑白棋在所有设备上都免费。Mac 上三款游戏都免费。iPhone 和 iPad 可以免费接受所有游戏的邀请。想主动邀请朋友玩海战棋、航线争夺战，或在一台移动设备上玩航线争夺战，只需购买一次。用购买时的 Apple 账户联网，打开海战棋或航线争夺战，选择**解锁两款游戏 → 恢复购买**。恢复购买只恢复使用权限，无法找回已删除的存档。
+
+[查看中文隐私政策](Sources/AeroBoard/Privacy-zh-Hans.txt) · [反馈问题](https://github.com/minifish-org/aeroboard/issues/new)
+
+反馈页面公开可见。请说明游戏名称、App 版本、设备型号、系统版本和复现步骤。请勿上传存档、收据、配对码、设备标识或个人信息。存档中可能含有用于验证玩家身份的私钥。

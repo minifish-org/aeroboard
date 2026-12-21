@@ -8,11 +8,11 @@ struct RouteReceipt: View {
     let compact: Bool
 
     private var capacity: String {
-        if opening { return "If opened · 1 plane · \(flight.seats) seats" }
+        if opening { return String(localized: "If opened · 1 plane · \(flight.seats) seats") }
         if flight.connections > 0 {
-            return "\(flight.tickets)/\(flight.seats) seats · \(flight.connections) connecting"
+            return String(localized: "\(flight.tickets)/\(flight.seats) seats · \(flight.connections) connecting")
         }
-        return "\(flight.planes) plane\(flight.planes == 1 ? "" : "s") · \(flight.seats) seats"
+        return String(localized: "Planes \(flight.planes) · Seats \(flight.seats)")
     }
 
     var body: some View {
@@ -27,14 +27,14 @@ struct RouteReceipt: View {
             .foregroundStyle(Color.pine)
             HStack(spacing: 3) {
                 amount(
-                    "\(flight.tickets) ticket\(flight.tickets == 1 ? "" : "s") × $\(RouteEarnings.ticketPrice)",
+                    String(localized: "Tickets \(flight.tickets) × $\(RouteEarnings.ticketPrice)"),
                     "$\(flight.revenue)")
                 Text("−")
                 amount(
-                    "\(flight.planes) flight\(flight.planes == 1 ? "" : "s") × $\(RouteEarnings.costPerPlane)",
+                    String(localized: "Flights \(flight.planes) × $\(RouteEarnings.costPerPlane)"),
                     "$\(flight.cost)")
                 Text("=")
-                amount("Est. profit", signedMoney(flight.profit), total: true)
+                amount(String(localized: "Est. profit"), signedMoney(flight.profit), total: true)
             }
             .font(.label(compact ? 16 : 18))
             .foregroundStyle(Color.mutedInk)
@@ -45,13 +45,13 @@ struct RouteReceipt: View {
         .background(Color.mint.opacity(0.68), in: .rect(cornerRadius: 12))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            """
-            \(opening ? "If opened. " : "")\(flight.planes) plane\(flight.planes == 1 ? "" : "s"), \(RouteEarnings.seatsPerPlane) seats each. \
-            \(flight.tickets) of \(flight.seats) seats filled, including \(flight.connections) connecting. \
-            \(flight.tickets) ticket\(flight.tickets == 1 ? "" : "s") at $\(RouteEarnings.ticketPrice) earn\(flight.tickets == 1 ? "s" : "") $\(flight.revenue). \
-            Flight costs $\(flight.cost) at $\(RouteEarnings.costPerPlane) per plane. \
-            Estimated profit \(signedMoney(flight.profit)) per round if rivals keep their planes.
-            """
+            String(
+                localized: """
+                    \(capacity). \(flight.tickets) of \(flight.seats) seats filled, including \(flight.connections) connecting. \
+                    Fares $\(flight.revenue) at $\(RouteEarnings.ticketPrice) per ticket. \
+                    Flight costs $\(flight.cost) at $\(RouteEarnings.costPerPlane) per plane. \
+                    Estimated profit \(signedMoney(flight.profit)) per round if rivals keep their planes.
+                    """)
         )
         .accessibilityIdentifier("Route estimate")
     }

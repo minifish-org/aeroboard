@@ -1,8 +1,32 @@
 import Foundation
 
+extension Level {
+    var name: String {
+        switch self {
+        case .easy: String(localized: "Easy")
+        case .medium: String(localized: "Medium")
+        case .hard: String(localized: "Hard")
+        }
+    }
+}
+
+extension Side {
+    var name: String { self == .black ? String(localized: "Black") : String(localized: "White") }
+}
+
+extension GameKind {
+    var title: String {
+        switch self {
+        case .reversi: String(localized: "Reversi")
+        case .fleet: String(localized: "Fleet Duel")
+        case .route: String(localized: "AeroRoute")
+        }
+    }
+}
+
 func localResult(black: Int, white: Int) -> String {
-    if black == white { return "Draw" }
-    return black > white ? "Black wins" : "White wins"
+    if black == white { return String(localized: "Draw") }
+    return black > white ? String(localized: "Black wins") : String(localized: "White wins")
 }
 
 struct Table: Sendable {
@@ -53,7 +77,10 @@ struct SavedGame: Identifiable, Sendable {
     let id: String
     let kind: GameKind
     let level: Level?
+    enum Slot: Sendable { case computer, sharedBoard, sharedMap }
+    let slot: Slot?
     let finished, isNearby: Bool
+    var hidden = false
     let sequence: Int
     let title, detail, score, scoreLabel: String
 
@@ -65,48 +92,66 @@ struct SavedGame: Identifiable, Sendable {
         isNearby = record.key != nil
         switch record {
         case .route(let game):
+            slot = isNearby ? nil : .sharedMap
             let classic = game.board.classic
-            title = "AeroRoute\(classic ? " Classic" : "") · \(game.setup.count) players"
+            title =
+                classic
+                ? String(localized: "AeroRoute Classic · \(game.setup.count) players")
+                : String(localized: "AeroRoute · \(game.setup.count) players")
             sequence = game.board.completed
-            let status = finished ? "Final" : game.board.finished ? "Confirming" : "Round \(sequence + 1)"
-            let unit = classic ? "assets" : "score"
+            let status =
+                finished
+                ? String(localized: "Final")
+                : game.board.finished ? String(localized: "Confirming") : String(localized: "Round \(sequence + 1)")
+            let unit = classic ? String(localized: "assets") : String(localized: "score")
             if let seat = game.seat {
                 let me = game.board.airlines[seat]
-                detail = "\(status) · Nearby · You · P\(seat + 1)" + (classic ? " \(me.home.code)" : "")
+                detail =
+                    String(localized: "\(status) · Nearby · You · P\(seat + 1)") + (classic ? " \(me.home.code)" : "")
                 score = game.board.scores[seat].description
-                scoreLabel = "Your \(unit) \(score)"
+                scoreLabel = String(localized: "Your \(unit) \(score)")
             } else {
-                detail = "\(status) · Same device"
+                detail = String(localized: "\(status) · Same device")
                 score = (game.board.scores.max() ?? .zero).description
-                scoreLabel = "Top \(unit) \(score)"
+                scoreLabel = String(localized: "Top \(unit) \(score)")
             }
         case .fleet(let game):
-            title = kind.rawValue
+            slot = nil
+            title = kind.title
             sequence = game.sea.shots.count
             let us = game.sea.hits(game.us)
             let them = game.sea.hits(game.us.other)
             score = "\(us) – \(them)"
-            scoreLabel = "Your hits \(us), their hits \(them)"
+            scoreLabel = String(localized: "Your hits \(us), their hits \(them)")
             if finished {
-                detail = (us == 9 ? "Victory" : "Defeat") + " · \(sequence) shots"
+                detail =
+                    (us == 9 ? String(localized: "Victory") : String(localized: "Defeat"))
+                    + String(localized: " · \(sequence) shots")
             } else {
-                detail = sequence == 0 ? "Preparing fleets" : "\(sequence) shots · Your hits first"
+                detail =
+                    sequence == 0
+                    ? String(localized: "Preparing fleets") : String(localized: "\(sequence) shots · Your hits first")
             }
         case .reversi(let game):
+            slot = game.sameDevice ? .sharedBoard : level != nil && game.source == nil ? .computer : nil
             let black = game.board.score(.black)
             let white = game.board.score(.white)
             sequence = game.log.count
             score = "\(black) – \(white)"
-            scoreLabel = "Black \(black), White \(white)"
+            scoreLabel = String(localized: "Black \(black), White \(white)")
             if game.sameDevice {
-                title = "Reversi · Same device"
+                title = String(localized: "Reversi · Same device")
                 detail =
                     finished
-                    ? localResult(black: black, white: white) : "Move \(sequence) · \(game.board.turn.name) to play"
+                    ? localResult(black: black, white: white)
+                    : String(localized: "Move \(sequence) · \(game.board.turn.name) to play")
             } else {
-                let opponent = level.map { $0.name + " AI" } ?? "Nearby"
-                title = (game.source == nil ? "Reversi · " : "Local copy · ") + opponent
-                detail = (finished ? "Final" : "Move \(sequence)") + " · You are " + game.us.name
+                let opponent = level.map { $0.name + " AI" } ?? String(localized: "Nearby")
+                title =
+                    (game.source == nil ? String(localized: "Reversi · ") : String(localized: "Local copy · "))
+                    + opponent
+                let status = finished ? String(localized: "Final") : String(localized: "Move \(sequence)")
+                detail = String(localized: "\(status) · You are \(game.us.name)")
             }
         }
     }
@@ -122,6 +167,22 @@ struct Screen: Sendable {
     var kind: GameKind = .reversi
     var fleet: FleetTable?
     var route: RouteScreen?
+
+    /// The store supplies newest first. Take one per local mode, including
+    /// its finished games, so abandoned boards never resurface automatically.
+    /// Nearby games and AI copies stay distinct. Limit the list before hiding
+    /// entries so archiving one never pulls in a fourth, older game.
+    var resumeGames: [SavedGame] {
+        var seen = Set<SavedGame.Slot>()
+        var recent: [SavedGame] = []
+        for game in games {
+            if let slot = game.slot, !seen.insert(slot).inserted { continue }
+            if game.finished { continue }
+            recent.append(game)
+            if recent.count == 3 { break }
+        }
+        return recent.filter { !$0.hidden }
+    }
 }
 
 struct FleetTable: Sendable {

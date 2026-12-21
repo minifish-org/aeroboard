@@ -50,17 +50,19 @@ struct RouteMarkets: View {
         if let airport {
             Text(airport.name).font(.display(26))
             Text("Market \(airport.demand) · Airport $\(airport.fee)").font(.label(16))
-            section("Connecting routes", lines: RouteLine.byCity[airport.rawValue].map { RouteLine.all[$0] })
+            section(
+                String(localized: "Connecting routes"),
+                lines: RouteLine.byCity[airport.rawValue].map { RouteLine.all[$0] })
         } else {
             Text("Numbers on the map show passengers per round. Each plane carries three.")
                 .foregroundStyle(Color.mutedInk).fixedSize(horizontal: false, vertical: true)
-            section("Your routes", lines: RouteLine.all.filter { company.flights[$0.id] > 0 })
+            section(String(localized: "Your routes"), lines: RouteLine.all.filter { company.flights[$0.id] > 0 })
             section(
-                "From your airports",
+                String(localized: "From your airports"),
                 lines: RouteLine.all.filter {
                     company.flights[$0.id] == 0 && company.openingFee($0) != nil
                 })
-            section("Expand to reach", lines: RouteLine.all.filter { company.openingFee($0) == nil })
+            section(String(localized: "Expand to reach"), lines: RouteLine.all.filter { company.openingFee($0) == nil })
         }
     }
 
@@ -88,8 +90,9 @@ struct RouteMarkets: View {
                             ForEach(board.airlines.indices, id: \.self) { i in
                                 let planes = i == me ? service : board.airlines[i].flights[line.id]
                                 if planes > 0 {
-                                    Text(i == me ? "You ×\(planes)" : "P\(i + 1) ×\(planes)").foregroundStyle(
-                                        Color.airline(i))
+                                    Text(i == me ? String(localized: "You ×\(planes)") : "P\(i + 1) ×\(planes)")
+                                        .foregroundStyle(
+                                            Color.airline(i))
                                 }
                             }
                         }
@@ -114,7 +117,7 @@ struct RouteManage: View {
 
     var body: some View {
         Text("\(line.a.name) – \(line.b.name)").font(.display(23))
-        Text("\(points) action\(points == 1 ? "" : "s") left · $\(company.cash) cash · \(company.idle) idle")
+        Text("Actions left \(points) · $\(company.cash) cash · \(company.idle) idle")
             .font(.label(15)).foregroundStyle(Color.mutedInk)
         if points == 0 {
             Text("Undo an action in your draft to make changes.")
@@ -123,11 +126,11 @@ struct RouteManage: View {
         let planes = company.flights[i]
         if planes > 0 {
             if planes > 1 {
-                option("Return a plane to reserve", .move(from: i, to: nil), "airplane.arrival")
+                option(String(localized: "Return a plane to reserve"), .move(from: i, to: nil), "airplane.arrival")
                 ForEach(RouteLine.all) { target in
                     let move = RouteAction.move(from: i, to: target.id)
                     if company.cost(move) != nil {
-                        option("Move to \(target.label)", move, "arrow.right")
+                        option(String(localized: "Move to \(target.label)"), move, "arrow.right")
                     }
                 }
             }
@@ -135,11 +138,11 @@ struct RouteManage: View {
                 ForEach(RouteLine.all) { source in
                     let move = RouteAction.move(from: source.id, to: i)
                     if company.cost(move) != nil {
-                        option("Bring from \(source.label)", move, "arrow.left")
+                        option(String(localized: "Bring from \(source.label)"), move, "arrow.left")
                     }
                 }
             }
-            option("Close \(line.label)", .close(i), "xmark.circle")
+            option(String(localized: "Close \(line.label)"), .close(i), "xmark.circle")
             Text("A move needs a spare plane. Closing a route returns every plane to reserve. Keep your airports.")
                 .font(.callout).foregroundStyle(Color.mutedInk).fixedSize(horizontal: false, vertical: true)
         } else {
@@ -156,7 +159,7 @@ struct RouteManage: View {
                 if company.hubs.contains(city) {
                     Label("\(city.name) · Hub", systemImage: "star.fill").foregroundStyle(Color.pine)
                 } else {
-                    option("Upgrade \(city.name) · $8", .hub(city), "star")
+                    option(String(localized: "Upgrade \(city.name) · $8"), .hub(city), "star")
                 }
             }
         }
@@ -176,41 +179,68 @@ struct ClassicGuide: View {
             "Build the most valuable airline in 15 rounds. Find your player number and starting city at the top left. You start with $20 and three idle planes."
         )
         part(
-            "First flight",
-            "Tap a number on the map to preview a route. Open sends one idle plane for a one-time fee. Flights repeat every round. Try Add plane to see how your profit changes. Estimates assume rivals keep their current planes."
+            String(localized: "First flight"),
+            String(
+                localized:
+                    "Tap a number on the map to preview a route. Open sends one idle plane for a one-time fee. Flights repeat every round. Try Add plane to see how your profit changes. Estimates assume rivals keep their current planes."
+            )
         )
         part(
-            "Two actions per round",
-            "Buy an idle plane for $5. Add or move a plane for free. Each airline can fly up to three planes per route. Use ••• to move a spare plane, close a route or upgrade an airport. Reopening between your airports costs $2."
+            String(localized: "Two actions per round"),
+            String(
+                localized:
+                    "Buy an idle plane for $5. Add or move a plane for free. Each airline can fly up to three planes per route. Use ••• to move a spare plane, close a route or upgrade an airport. Reopening between your airports costs $2."
+            )
         )
         part(
-            "Lock your plan",
-            "Edit or undo until you lock. Nearby players plan at the same time. On one device, pass it to the next player. Once all plans are in, everyone earns income together."
+            String(localized: "Lock your plan"),
+            String(
+                localized:
+                    "Edit or undo until you lock. Nearby players plan at the same time. On one device, pass it to the next player. Once all plans are in, everyone earns income together."
+            )
         )
         part(
-            "Sharing the passengers",
-            "Each number is demand on that line. A plane carries three passengers, earns $2 per passenger and costs $2 to fly. Demand is shared in proportion to planes. Spare passengers go to the largest fractions, with ties rotating."
+            String(localized: "Sharing the passengers"),
+            String(
+                localized:
+                    "Each number is demand on that line. A plane carries three passengers, earns $2 per passenger and costs $2 to fly. Demand is shared in proportion to planes. Spare passengers go to the largest fractions, with ties rotating."
+            )
         )
         part(
-            "Example",
-            "Singapore–Bangkok has six passengers. Your two planes earn $8 after costs if you fly alone. If a rival sends one plane, you carry four passengers and earn $4."
+            String(localized: "Example"),
+            String(
+                localized:
+                    "Singapore–Bangkok has six passengers. Your two planes earn $8 after costs if you fly alone. If a rival sends one plane, you carry four passengers and earn $4."
+            )
         )
         part(
-            "Make connections",
-            "Each pair of routes meeting at a city can carry one extra passenger if both flights have empty seats. The passenger pays on both legs. A hub costs both actions and $8, gets priority and allows up to three connections per pair."
+            String(localized: "Make connections"),
+            String(
+                localized:
+                    "Each pair of routes meeting at a city can carry one extra passenger if both flights have empty seats. The passenger pays on both legs. A hub costs both actions and $8, gets priority and allows up to three connections per pair."
+            )
         )
         part(
-            "Standings",
-            "Tap the scores to check profit and assets. Count cash, $3 per plane, $1 per new airport, $5 per upgraded hub and $1 per open route. Equal top scores share the win. A rematch uses the new rules."
+            String(localized: "Standings"),
+            String(
+                localized:
+                    "Tap the scores to check profit and assets. Count cash, $3 per plane, $1 per new airport, $5 per upgraded hub and $1 per open route. Equal top scores share the win. A rematch uses the new rules."
+            )
         )
         part(
-            "Nearby",
-            "One person invites each of the others. Compare every pairing code in person. If a device leaves, play pauses. Reopen the same game in Resume to return to your seat."
+            String(localized: "Nearby"),
+            String(
+                localized:
+                    "One person invites each of the others. Compare every pairing code in person. If a device leaves, play pauses. Reopen the same game in Resume to return to your seat."
+            )
         )
         #if os(macOS)
             part(
-                "Keyboard",
-                "Use ⌘L for routes, ⇧⌘M to manage your airline, ⌘I for standings, ⌘Z to undo and ⌘Return to lock. Escape closes a panel or goes back."
+                String(localized: "Keyboard"),
+                String(
+                    localized:
+                        "Use ⌘L for routes, ⇧⌘M to manage your airline, ⌘I for standings, ⌘Z to undo and ⌘Return to lock. Escape closes a panel or goes back."
+                )
             )
         #endif
     }
@@ -236,8 +266,8 @@ struct MarketList: View {
             Text(airport.name).font(.display(26))
             Text(
                 own
-                    ? "Your airport · No further fee"
-                    : "Build once for $\(airport.fee) when serving waiting passengers."
+                    ? String(localized: "Your airport · No further fee")
+                    : String(localized: "Build once for $\(airport.fee) when serving waiting passengers.")
             )
             .font(.label(15)).foregroundStyle(Color.mutedInk)
         } else {
@@ -260,7 +290,9 @@ struct MarketList: View {
                         if line.id == current { Image(systemName: "checkmark.circle.fill") }
                     }
                     if offer.available {
-                        let status = offer.market.full ? "All seated" : "\(offer.market.waiting) waiting"
+                        let status =
+                            offer.market.full
+                            ? String(localized: "All seated") : String(localized: "\(offer.market.waiting) waiting")
                         Text("\(status) · \(offer.action) · Airport fees $\(offer.fee)")
                             .font(.label(14)).foregroundStyle(Color.mutedInk)
                     } else {
@@ -285,33 +317,54 @@ struct RouteGuide: View {
         )
         .fixedSize(horizontal: false, vertical: true)
         part(
-            "First flight",
-            "Everyone starts in Hong Kong. Tap a number to choose a route. Send one plane or pass. Choices are revealed together. A pass saves no planes, and you can fly again next round."
+            String(localized: "First flight"),
+            String(
+                localized:
+                    "Everyone starts in Hong Kong. Tap a number to choose a route. Send one plane or pass. Choices are revealed together. A pass saves no planes, and you can fly again next round."
+            )
         )
         part(
-            "Follow the passengers",
-            "Numbers show how many people still need a seat. One plane seats three. Each ticket is worth $2. Three people flying to Bangkok bring $6. Pay $3 for Bangkok and your score goes up $3 if others pass."
+            String(localized: "Follow the passengers"),
+            String(
+                localized:
+                    "Numbers show how many people still need a seat. One plane seats three. Each ticket is worth $2. Three people flying to Bangkok bring $6. Pay $3 for Bangkok and your score goes up $3 if others pass."
+            )
         )
         part(
-            "Build once",
-            "Fly anywhere people are waiting. Pay the marked price for each airport you lack, even if both are new. Your planes stay on their routes. A flight can lower your score to reach a new city."
+            String(localized: "Build once"),
+            String(
+                localized:
+                    "Fly anywhere people are waiting. Pay the marked price for each airport you lack, even if both are new. Your planes stay on their routes. A flight can lower your score to reach a new city."
+            )
         )
         part(
-            "Compete for tickets",
-            "A checkmark means everyone has a seat. You can still enter once if you already have both airports and no plane on that route. Airlines share fares in proportion to their planes. On a $12 route, two planes against one get $8 and $4."
+            String(localized: "Compete for tickets"),
+            String(
+                localized:
+                    "A checkmark means everyone has a seat. You can still enter once if you already have both airports and no plane on that route. Airlines share fares in proportion to their planes. On a $12 route, two planes against one get $8 and $4."
+            )
         )
         part(
-            "When the game ends",
-            "Seat the last passenger or have everyone pass in the same round. All choices count before scoring. Tap the scores to see how each airline did."
+            String(localized: "When the game ends"),
+            String(
+                localized:
+                    "Seat the last passenger or have everyone pass in the same round. All choices count before scoring. Tap the scores to see how each airline did."
+            )
         )
         part(
-            "Play together",
-            "On one device, hand it over before the next player starts. In Nearby, compare every pairing code. If someone disconnects, resume the same game together."
+            String(localized: "Play together"),
+            String(
+                localized:
+                    "On one device, hand it over before the next player starts. In Nearby, compare every pairing code. If someone disconnects, resume the same game together."
+            )
         )
         #if os(macOS)
             part(
-                "Keyboard",
-                "Use ⌘L for routes, ⌘I for standings, ⌘Return to fly and ⌘P to pass. Escape closes a panel or goes back."
+                String(localized: "Keyboard"),
+                String(
+                    localized:
+                        "Use ⌘L for routes, ⌘I for standings, ⌘Return to fly and ⌘P to pass. Escape closes a panel or goes back."
+                )
             )
         #endif
     }

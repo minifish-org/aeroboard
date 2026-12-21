@@ -130,7 +130,7 @@ struct BoardView: View {
                 .onHover { inside in
                     if inside { hovered = i } else if hovered == i { hovered = nil }
                 }
-                .accessibilityLabel("\(name), legal move")
+                .accessibilityLabel(String(localized: "\(name), legal move"))
                 .accessibilityIdentifier(name)
             } else {
                 ZStack {
@@ -148,7 +148,10 @@ struct BoardView: View {
                 }
                 .frame(width: pitch, height: pitch)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(name + ", " + (side?.name ?? "empty") + (last ? ", last move" : ""))
+                .accessibilityLabel(
+                    name + ", " + (side?.name ?? String(localized: "empty"))
+                        + (last ? String(localized: ", last move") : "")
+                )
                 .accessibilityIdentifier(name)
             }
             if cursor == i {

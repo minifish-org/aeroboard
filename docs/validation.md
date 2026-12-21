@@ -1,5 +1,76 @@
 # AeroBoard validation
 
+## AeroBoard 1.1 (13) · Resume, sound and Simplified Chinese
+
+### Build 13 distribution
+
+On 21 December 2026, Singapore time, we repeated strict formatting, the warnings-as-errors build and the default suite (106 tests, 26 skipped, zero failures). We then changed the version to 1.1 (13) and followed the [archive commands](release.md#archive-and-submit). All 78 input hashes under `Sources`, `apple` and `AeroBoard.xcodeproj` matched before and after both archives. We checked signatures with `codesign --verify --deep --strict` and matched the binary and dSYM identifiers with `dwarfdump --uuid`.
+
+The arm64 mobile app supports both iPhone and iPad. The Mac archive contains arm64 and x86_64 and has sandbox and network client and server entitlements. Only the mobile binary contains the purchase identifier. Neither product includes the test catalog, role overrides, test save path, test identifier or a test bundle. Both contain the two policy texts, both Local Network permission strings, all 519 Chinese entries and byte-identical copies of all 13 audio files.
+
+Xcode reported successful uploads at 23:28:25 for iOS and 23:30:01 for macOS. The system encryption implementations in Network, Security and CryptoKit were unchanged. We completed the encryption questionnaire for each build and added both to the existing internal group. At 23:35 the **AeroBoard Internal** builds table showed **Testing** for both 1.1 (13) rows. The group had one tester, with no change to membership. We did not request an external beta.
+
+### Local test environment
+
+21 December 2026, Singapore time. The local UI runs below used the new source before the version bump, with the project still set to 1.0 (12). We used an M4 MacBook Air on macOS 27.2.1, Xcode 27.2 and Swift 6.4.2. We kept real player data separate using the testing app identifier and a fresh directory for each UI case. Local Network access was available. We left Wi-Fi and Bluetooth settings alone.
+
+### Rules, replays and saved games
+
+Run the [verification commands](../README.md#verification). Strict formatting and the warnings-as-errors Swift build passed. The default suite reported 106 tests with 26 opt-in cases skipped and zero failures. `AEROBOARD_NETWORK_TESTS=1 swift test -j 2 --filter NetworkTests` passed all 19 tests in 95.6 seconds on the Mac and in 85.4 seconds after limiting Resume to three games. The tests covered simultaneous invitations, interrupted play, classic saves, recovery and rematches.
+
+`swift test -j 2 --filter ExperienceTests` covers the newest local save per mode, distinct groups and AI copies, hiding and reopening without changing the JSON, colliding filenames, pending final receipts, sound transitions, and fares for every seat, including players who passed. With two separate Nearby matches and two AI copies, Resume showed the newest three. Hiding them one by one left the shortcut empty and all four games in the library. In the iPhone UI test, a new AI board replaced the previous board in Resume. After hiding both active entries and relaunching, Home had no Resume button. Reopening the shared game from Other saves returned to White’s turn and the next Resume opened that board directly.
+
+The [equal-policy simulation](aeroroute.md#equal-policy-checks) passed with 3,000 seeds per group size. The 2-, 3- and 4-player games averaged 20.98, 16.63 and 13.95 rounds. Full coverage occurred in 2,511, 2,593 and 2,790 games respectively, matching the previous baseline. New round details come from settled choices and the prior map. They do not change the score or saved format.
+
+### iPhone simulator and independent Mac clients
+
+On the existing iPhone 18 Pro simulator with iOS 27.2, `scripts/test-ios.sh` passed controls, a complete AI game and same-device play. The `home`, `access`, `experience`, `checkout` and `route-local` runs used the same simulator. Checkout used Xcode’s local catalog and completed the purchase, relaunch and refund sequence. The Chinese tests cover Home, Reversi move labels, Fleet Duel help, the offline policy, the upgrade sheet, guest invitations, four simultaneous flights, standings and Resume. The sound switch retained its setting across a cold launch. The final iPhone `experience` run passed `testChineseGuest`, `testChinesePlay` and `testResumeAndSound` in 11.9, 42.7 and 39.1 seconds respectively. In the second round, two pairs of airlines chose two different routes. Swiping to see the complete second split kept the handoff button visible and stationary.
+
+| Test argument | Observed result |
+| --- | --- |
+| `lobby` | A free guest entered Nearby from Reversi and joined AeroRoute. Both histories matched after round one. |
+| `nearby` | Three interruptions and a separate AI continuation. Recovery took 2.04, 1.21 and 1.62 seconds from Resume. The two clients agreed on Black 19, White 45 after 62 actions. |
+| `fleet` | Both clients verified the final fleets after 21 shots. The prior result remained available after a rematch. |
+| `route` | The UI and three independent Mac clients agreed on $2.67, $7.67, $7.67 and $15. The group could reconnect and start a new game. |
+
+### iPad simulator
+
+Use the 11-inch iPad Pro (M5) simulator on iPadOS 27.2 and set `SIM_ID` to select it when a phone simulator is also running. Tests used only the isolated app. We kept the existing phone simulator running.
+
+During a cold run the first tap at a fractional position in the sound switch left its value unchanged. Moving the test tap onto the switch, 24 points from its trailing edge, toggled it. The 97.8-second repeat verified persistence through termination, restored the original setting, hid both games and reopened a saved board. Another run checked White's turn immediately after tapping C4 and still saw the previous status. The isolated save already contained one move. The tests now wait for the published turn, switch value and row count without tapping a second time.
+
+With the revised checks, all eight UI cases passed in 398.5 seconds. Use `scripts/test-ios.sh` with no arguments, then `home`, `experience` and `route-local` for equivalent coverage. We ran the cases together with the same runner. This covered both languages, a full AI game and a shared board in all four orientations. The board kept all four corners visible, including in face-to-face mode, restored White's turn after relaunch and swapped colors after the rematch. A shared AeroRoute game kept its selected cities through rotation and showed the $4 loss when a competitor joined.
+
+Viewing the portrait and landscape screenshots exposed a large gap between a short report and the next player’s button. The updated handoff centers a short report with its action and lets a long breakdown scroll independently. Rerunning `testChinesePlay` and `testRouteLocal` on the iPad passed in 47.2 and 48.9 seconds. In the second round four players competed on Shanghai–Tokyo and Bangkok–Kuala Lumpur, two on each line. The map, all four net changes, both splits and the next button fit in the portrait window.
+
+`scripts/test-ios.sh fleet` passed in 122.9 seconds. The UI kept a selected shot through rotation, showed both charts side by side in landscape and used the chart buttons in portrait. It reconnected after four shots, verified the result after 21 shots, rematched and found the previous victory through Other saves.
+
+`scripts/test-ios.sh route` passed in 184.4 seconds with the iPad and three independent Mac clients. The group restored the locked first choice across a restart, handled a second interruption and agreed on $2.67, $7.67, $7.67 and $15 before voting for a rematch.
+
+### Mac app
+
+Use `scripts/test-mac.sh` with one argument per run. The `home` test checked a single click near the edges of each game button and stationary rows after resizing. The `access` run found all three games available without StoreKit. The `import` test used the system folder picker, cancelled once, then copied an old game, repeated the import, compared the files byte-for-byte and reopened it. The `offline` test ran with network access denied, restored the same legal targets and turn in a narrowed window, finished the AI game at Black 10, White 54, rematched and played on a shared board.
+
+The `experience` test opened Simplified Chinese screens and checked a four-way Bangkok flight. Each airline received $3 and paid $3. At 484 × 597 points the first layout clipped part of the split. Combining identical choices, fees and net changes left each airline’s share visible. The final narrow-window check added two contested flights, scrolled down to the last split and verified that the next button stayed in place. One attempt timed out enabling XCTest automation before the app opened. The retry passed in 51.4 seconds.
+
+The `route-local` test checked an incumbent losing $4 despite passing. During the final reruns a different window covered the Hong Kong button. A second run stalled on P2’s handoff after a simulated click. Two consecutive runs then passed in 54.5 and 56.3 seconds with the same code.
+
+The `route` test exercised a cold restart after sealing a pass, reconnect, final agreement with three peers and a rematch. Its original wide layout pushed Rematch below the window when the last round had several contested routes. Aligning both columns at the top and moving the flight map below Rematch kept the button visible. The repeat passed in 79.8 seconds.
+
+In the narrow window XCTest sometimes reported an invalid automatic click point even with Resume visible. Mac tests verify that the row is on screen and use one pointer click at its center. The Home test also clicks in the padding. The native Mac disclosure triangle sometimes left Other saves collapsed after a click on the label. The replacement uses a full-width button. The Chinese test hides one game, opens the gear menu and verifies the hidden game under Other saves. The full `fleet` repeat passed in 96.2 seconds. It verified 21 shots, rematched, reopened the new game from Resume and retrieved the prior victory through Other saves.
+
+### Packaging and sound checks
+
+`scripts/apple.sh mac`, `scripts/apple.sh sim` and `scripts/apple.sh device` built the normal Debug products. We also used `PROFILE=release` for macOS and the generic iOS device. Both device products were unsigned. We checked the Mac signature and incoming and outgoing sandbox entitlements. The Mac Release binary did not link StoreKit. Both Release products excluded the test catalog, test host flags and test bundle identifier. See [Build 13 distribution](#build-13-distribution) for the signed archives.
+
+Compare the emitted Mac, iOS Simulator and iOS device localization entries with `Sources/AeroBoard/zh-Hans.lproj/Localizable.strings`. The compiler emitted 506 keys. Including dynamic titles and airport names gave 519 keys, all present, with matching format arguments. The five products contained both Local Network purpose strings, both offline policy texts and byte-identical copies of all 13 sound files (245,032 bytes total). The privacy manifest contains the app preference reason for the sound switch.
+
+All 13 bundled WAV files decoded with AVFAudio. We ran `ExperienceTests/testEachSoundDecodesAndContainsAudio` against both the source files on Mac and the isolated Purchases app host on the iPhone simulator. A temporary Mac probe exercised the same serial player and the files copied from the local Release app. Polling the players’ meters during the cue sequences detected all 13 signals, with peaks between −11.4 and −4.9 dBFS in this run. Stopping after scheduling a flight and a finish cleared both players. These are player measurements. Physical speaker output, Silent Mode, headphones and mixing with other audio still need tests on iPhone and iPad.
+
+### Pending hardware checks
+
+On the new build, try a capture, a hit and a contested flight with sound enabled, then muted. Repeat with the device in Silent Mode, music already playing and headphones connected. Verify a fresh offline AI game through termination and Resume with all radios disabled. For a Nearby game, use two physical iPhones in airplane mode with Wi-Fi enabled but no network joined, no hotspot and no internet. Record Bluetooth state and Local Network permissions. Interrupt a game, reopen it from Resume and compare the results on both devices. Repeat with iPhone and Mac, and separately with three and four physical AeroRoute players. The Mac and simulator runs do not establish router-free connectivity.
+
 ## AeroBoard 1.0 (12) · AeroRoute invitations
 
 19 December 2026, Singapore time. We used an M4 MacBook Air on macOS 27.2.1, Xcode 27.2, Swift 6.4.2 and the existing iPhone 18 Pro simulator on iOS 27.2. Local Network access was available. We left radio settings unchanged and did not record Bluetooth state.

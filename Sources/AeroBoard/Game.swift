@@ -2,14 +2,28 @@ import SwiftUI
 
 @MainActor @Observable
 final class Game {
-    enum Page { case main, rules, saves, copy }
+    enum Page { case main, rules, saves, manage, copy }
     var page = Page.main {
         didSet {
             #if os(macOS)
-                if page != .saves { importMessage = nil }
+                if page != .manage { importMessage = nil }
             #endif
         }
     }
+    private let sound = SoundPlayer()
+    private var audible = true
+    var soundsEnabled = !UserDefaults.standard.bool(forKey: "muteSounds") {
+        didSet {
+            UserDefaults.standard.set(!soundsEnabled, forKey: "muteSounds")
+            if !soundsEnabled { sound.stop() } else if audible { sound.play([.settle]) }
+        }
+    }
+
+    func setAudible(_ active: Bool) {
+        audible = active
+        if !active { sound.stop() }
+    }
+
     var selected = GameKind.reversi
     var level = Level.medium
     #if os(iOS)
@@ -48,6 +62,9 @@ final class Game {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 if screen.table != nil || screen.fleet != nil || screen.route != nil { self.selected = screen.kind }
+                if self.soundsEnabled && self.audible {
+                    self.sound.play(GameSound.changes(from: self.screen, to: screen))
+                }
                 self.screen = screen
             }
         }
@@ -56,7 +73,10 @@ final class Game {
         #endif
     }
 
-    deinit { engine?.send(.stop) }
+    deinit {
+        sound.stop()
+        engine?.send(.stop)
+    }
 
     #if os(iOS)
         func observePurchases() async {
@@ -68,7 +88,7 @@ final class Game {
         }
     #else
         var canImport: Bool {
-            !importing && !showImport && (page == .main || page == .saves)
+            !importing && !showImport && (page == .main || page == .saves || page == .manage)
                 && screen.nearby == nil && screen.table == nil && screen.fleet == nil && screen.route == nil
         }
 
@@ -89,14 +109,15 @@ final class Game {
             guard let engine, !importing else { return }
             importing = true
             importMessage = nil
-            page = .saves
+            page = .manage
             Task {
                 defer { importing = false }
                 do {
                     let report = try await engine.importGames(from: selection.get())
                     importMessage = report.message
                 } catch {
-                    importMessage = "Couldn’t open this folder. Choose your AeroBoard Matches folder and try again."
+                    importMessage = String(
+                        localized: "Couldn’t open this folder. Choose your AeroBoard Matches folder and try again.")
                 }
             }
         }
@@ -113,7 +134,16 @@ final class Game {
         return URL.applicationSupportDirectory.appending(path: "\(identifier)/Matches")
     }
 
-    func send(_ command: Command) { engine?.send(command) }
+    func send(_ command: Command) {
+        if case .home = command { sound.stop() }
+        engine?.send(command)
+    }
+
+    func open(_ item: SavedGame) {
+        selected = item.kind
+        page = .main
+        send(.resume(item.id))
+    }
 
     func back() {
         if page != .main { page = .main } else { send(.home) }

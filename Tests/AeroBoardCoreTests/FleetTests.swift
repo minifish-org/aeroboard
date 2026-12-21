@@ -91,6 +91,31 @@ final class FleetTests: XCTestCase {
         XCTAssertTrue(try store.list().games.isEmpty)
     }
 
+    func testShotSoundsOnlyFollowNewVerifiedResults() throws {
+        func screen(_ match: Duel) -> Screen {
+            Screen(
+                table: nil, nearby: Nearby(state: .connected), games: [], damaged: 0, note: "",
+                fleet: FleetTable(match, playable: true))
+        }
+        var (a, b) = try pair()
+        for (target, sound) in [
+            (5, GameSound.splash), (4, .ripple), (0, .hit), (0, .hit), (1, .hit), (1, .hit), (2, .hit), (2, .hit),
+            (3, .sink), (3, .sink),
+        ] {
+            let before = screen(a)
+            try exchange(&a, &b, .fire(target))
+            let fired = screen(a)
+            XCTAssertEqual(GameSound.changes(from: before, to: fired), [.fire])
+            let answer = try XCTUnwrap(b.automatic)
+            try exchange(&b, &a, answer)
+            let after = screen(a)
+            XCTAssertEqual(GameSound.changes(from: fired, to: after), [sound])
+            XCTAssertEqual(GameSound.changes(from: before, to: after), [.fire, sound])
+            XCTAssertEqual(GameSound.changes(from: after, to: after), [])
+            swap(&a, &b)
+        }
+    }
+
     func testLockBeforeFiringAndCellProofPrivacy() throws {
         var (a, b) = try pair(ready: false)
         try a.arrange(testHarbor)

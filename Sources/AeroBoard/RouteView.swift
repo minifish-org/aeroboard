@@ -4,16 +4,43 @@ struct RouteView: View {
     let room: RouteScreen
     let table: RouteTable
     @State private var acceptedTurn: RouteTurn?
+    @State private var reveal: Int?
+    @State private var showPlanes = false
 
     var body: some View {
+        contents
+            .onChange(of: table.board.completed) { previous, current in
+                if !table.local, current == previous + 1, !table.board.lastFlights.isEmpty {
+                    showPlanes = true
+                    reveal = current
+                }
+            }
+            .task(id: reveal) {
+                guard reveal != nil else { return }
+                do {
+                    // Uncover interactive market numbers promptly. The fare
+                    // summary stays readable after the planes have landed.
+                    try await Task.sleep(for: .milliseconds(1250))
+                    showPlanes = false
+                    try await Task.sleep(for: .milliseconds(2550))
+                } catch { return }
+                reveal = nil
+            }
+    }
+
+    @ViewBuilder private var contents: some View {
         if table.finished {
             RouteResults(room: room, table: table)
+        } else if table.local, let turn = table.turn, turn.seat == 0, acceptedTurn != turn,
+            !table.board.lastFlights.isEmpty
+        {
+            RoundHandoff(board: table.board) { acceptedTurn = turn }
         } else if table.local, let turn = table.turn, acceptedTurn != turn,
             turn.seat != 0 || table.board.completed > 0
         {
             handoff(turn)
         } else {
-            RouteDesk(room: room, table: table)
+            RouteDesk(room: room, table: table, revealing: reveal == table.board.completed, showPlanes: showPlanes)
                 .id(table.board.completed * 4 + table.player)
         }
     }
@@ -21,7 +48,7 @@ struct RouteView: View {
     private func handoff(_ turn: RouteTurn) -> some View {
         let company = table.board.airlines[turn.seat]
         return VStack(spacing: 20) {
-            Header(title: "AeroRoute")
+            Header(title: String(localized: "AeroRoute"))
             Spacer()
             Image(systemName: "airplane.departure").font(.system(size: 54, weight: .medium))
                 .foregroundStyle(Color.airline(turn.seat))
@@ -29,13 +56,13 @@ struct RouteView: View {
                 .accessibilityIdentifier("Pass player")
             Text(
                 table.board.classic
-                    ? "\(company.home.name) · Round \(turn.position.seq + 1) of 15"
-                    : "Round \(turn.position.seq + 1) · \(table.board.waiting) waiting"
+                    ? String(localized: "\(company.home.name) · Round \(turn.position.seq + 1) of 15")
+                    : String(localized: "Round \(turn.position.seq + 1) · \(table.board.waiting) waiting")
             )
             .font(.label(19)).foregroundStyle(Color.airline(turn.seat))
             Text("Take the device before starting your turn. Choices stay private until everyone has played.")
                 .multilineTextAlignment(.center).foregroundStyle(Color.mutedInk)
-            ActionButton(title: "Start turn", symbol: "arrow.right") { acceptedTurn = turn }
+            ActionButton(title: String(localized: "Start turn"), symbol: "arrow.right") { acceptedTurn = turn }
                 .keyboardShortcut(.defaultAction)
             Spacer()
         }
@@ -50,10 +77,10 @@ private enum RoutePanel: Hashable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .markets: "Routes"
-        case .manage: "Manage airline"
-        case .scores: "Standings"
-        case .guide: "How to play"
+        case .markets: String(localized: "Routes")
+        case .manage: String(localized: "Manage airline")
+        case .scores: String(localized: "Standings")
+        case .guide: String(localized: "How to play")
         }
     }
 }
@@ -64,6 +91,7 @@ private struct RouteDesk: View {
     @Environment(Game.self) private var game
     let room: RouteScreen
     let table: RouteTable
+    let revealing, showPlanes: Bool
     @State private var selection: Int?
     @State private var draft: [RouteAction] = []
     @State private var confirmSkip = false
@@ -136,6 +164,7 @@ private struct RouteDesk: View {
             RouteSheet(title: panel.title) {
                 switch panel {
                 case .guide:
+                    SoundToggle()
                     if table.board.classic { ClassicGuide() } else { RouteGuide() }
                 case .scores: RouteStandings(table: table)
                 case .markets(let airport):
@@ -180,7 +209,8 @@ private struct RouteDesk: View {
                     Text(
                         table.board.classic
                             ? "\(original.home.name) (\(original.home.code))"
-                            : "AeroRoute · \(table.id)"
+                            : table.local
+                                ? String(localized: "AeroRoute") : String(localized: "AeroRoute · \(table.id)")
                     )
                     .font(.label(13))
                 }
@@ -217,7 +247,14 @@ private struct RouteDesk: View {
         RouteMap(
             board: table.board, player: me, airline: company,
             selected: line.id, select: { selection = $0 },
-            showCity: { panel = .markets($0) })
+            showCity: { panel = .markets($0) }
+        )
+        .overlay {
+            if revealing && showPlanes {
+                FlightPaths(board: table.board)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var legend: some View {
@@ -251,18 +288,21 @@ private struct RouteDesk: View {
                     axis {
                         HStack(spacing: 2) {
                             if short {
-                                Text(seat == me ? "You" : "P\(seat + 1)")
+                                Text(seat == me ? String(localized: "You") : "P\(seat + 1)")
                             } else {
                                 Text(
                                     seat == me
-                                        ? "You · P\(me + 1)"
+                                        ? String(localized: "You · P\(me + 1)")
                                         : "P\(seat + 1)" + (table.board.classic ? " \(airline.home.code)" : ""))
                             }
                             if table.locked[seat] { Image(systemName: "checkmark") }
                         }
                         .font(.label(12))
-                        Text(table.board.scores[seat].description + (table.board.classic && !short ? " assets" : ""))
-                            .font(.label(16)).monospacedDigit()
+                        Text(
+                            table.board.scores[seat].description
+                                + (table.board.classic && !short ? String(localized: " assets") : "")
+                        )
+                        .font(.label(16)).monospacedDigit()
                         if !short, !table.board.changes.isEmpty {
                             Text(table.board.changes[seat].signed).font(.label(12)).monospacedDigit()
                         }
@@ -292,7 +332,7 @@ private struct RouteDesk: View {
             classicControls(compact: compact, wide: wide, short: short)
         } else {
             FlightControls(
-                room: room, table: table, line: line, compact: compact, wide: wide,
+                room: room, table: table, line: line, compact: compact, wide: wide, revealing: revealing,
                 openList: { panel = .markets(nil) },
                 sendPlane: { turn in
                     // A keyboard shortcut can outlive the rendered route card.
@@ -306,8 +346,12 @@ private struct RouteDesk: View {
         let paused = room.nearby?.state == .paused
         let syncing = room.nearby?.state == .synchronizing
         VStack(spacing: 10) {
-            Text(paused ? "Game paused" : syncing ? "Checking plans…" : "Reconnecting…")
-                .font(.display(22))
+            Text(
+                paused
+                    ? String(localized: "Game paused")
+                    : syncing ? String(localized: "Checking plans…") : String(localized: "Reconnecting…")
+            )
+            .font(.display(22))
             if !room.note.isEmpty { Notice(text: room.note) }
             if !room.waiting.isEmpty {
                 let seats = room.waiting.map { "P\($0 + 1)" }.joined(separator: ", ")
@@ -315,9 +359,9 @@ private struct RouteDesk: View {
                     .font(.label(15)).foregroundStyle(Color.mutedInk).multilineTextAlignment(.center)
             }
             if paused {
-                ActionButton(title: "Reconnect", symbol: "arrow.clockwise") { game.send(.reconnect) }
+                ActionButton(title: String(localized: "Reconnect"), symbol: "arrow.clockwise") { game.send(.reconnect) }
             } else if !syncing {
-                ActionButton(title: "Pause", primary: false) { game.send(.pause) }
+                ActionButton(title: String(localized: "Pause"), primary: false) { game.send(.pause) }
             }
         }
     }
@@ -379,10 +423,10 @@ extension RouteDesk {
 
     private func resources(wide: Bool) -> some View {
         HStack(spacing: 5) {
-            stat("Cash", "$\(company.cash)", wide)
-            stat("Flying", "\(company.planes - company.idle)", wide)
-            stat("Idle planes", "\(company.idle)", wide)
-            stat("Actions left", "\(canEdit ? points : 0)/2", wide)
+            stat(String(localized: "Cash"), "$\(company.cash)", wide)
+            stat(String(localized: "Flying"), "\(company.planes - company.idle)", wide)
+            stat(String(localized: "Idle planes"), "\(company.idle)", wide)
+            stat(String(localized: "Actions left"), "\(canEdit ? points : 0)/2", wide)
         }
         .lineLimit(1).minimumScaleFactor(0.78)
         .padding(.horizontal, 5)
@@ -410,7 +454,7 @@ extension RouteDesk {
         let open = flight.planes > 0
         let cost = company.openingFee(market)
         let rivals = rivalPlanes
-        let competition = rivals == 0 ? "No rivals" : "\(rivals) rival plane\(rivals == 1 ? "" : "s")"
+        let competition = rivals == 0 ? String(localized: "No rivals") : String(localized: "Rival planes \(rivals)")
         return VStack(alignment: .leading, spacing: short ? 3 : compact ? 6 : 9) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -443,12 +487,15 @@ extension RouteDesk {
             if canEdit {
                 HStack(spacing: 7) {
                     control(
-                        open ? "Add plane" : cost.map { "Open · $\($0)" } ?? "Out of reach",
+                        open
+                            ? String(localized: "Add plane")
+                            : cost.map { String(localized: "Open · $\($0)") } ?? String(localized: "Out of reach"),
                         detail: actionDetail(flight, after: after),
                         id: open ? "Add plane" : "Open route", action: order, primary: true)
                     control(
-                        "Buy plane · $\(Airline.planePrice)",
-                        detail: finalRound && points == 1 ? "Idle · −$\(idleLoss) assets" : "Starts idle",
+                        String(localized: "Buy plane · $\(Airline.planePrice)"),
+                        detail: finalRound && points == 1
+                            ? String(localized: "Idle · −$\(idleLoss) assets") : String(localized: "Starts idle"),
                         id: "Buy plane", action: .buy, primary: false)
                     Button {
                         panel = .manage
@@ -478,47 +525,53 @@ extension RouteDesk {
     }
 
     private func actionDetail(_ flight: RouteEarnings, after: RouteEarnings?) -> String {
-        if points == 0 { return "No actions left" }
-        if company.openingFee(line) == nil { return "Connect first" }
-        if flight.planes == 3 { return "3-plane limit" }
-        if company.idle == 0 { return "No idle planes" }
-        guard let after else { return "Need more cash" }
-        if flight.planes == 0 { return "Fly 1 idle plane" }
-        return "Profit \(signedMoney(flight.profit)) → \(signedMoney(after.profit))"
+        if points == 0 { return String(localized: "No actions left") }
+        if company.openingFee(line) == nil { return String(localized: "Connect first") }
+        if flight.planes == 3 { return String(localized: "3-plane limit") }
+        if company.idle == 0 { return String(localized: "No idle planes") }
+        guard let after else { return String(localized: "Need more cash") }
+        if flight.planes == 0 { return String(localized: "Fly 1 idle plane") }
+        return String(localized: "Profit \(signedMoney(flight.profit)) → \(signedMoney(after.profit))")
     }
 
     private func tip(_ flight: RouteEarnings, after: RouteEarnings?) -> String {
         if finalRound, points == 0, draft.last == .buy {
-            return "This plane stays idle. Undo to save $\(idleLoss)."
+            return String(localized: "This plane stays idle. Undo to save $\(idleLoss).")
         }
         if finalRound, points == 1, company.cost(.buy) != nil {
-            return "Last round. A $\(Airline.planePrice) plane ends worth $\(Airline.planeValue)."
+            return String(localized: "Last round. A $\(Airline.planePrice) plane ends worth $\(Airline.planeValue).")
         }
         if draft.last == .buy {
-            return points == 0 ? "The new plane can fly next round." : "Use Open or Add plane to put it to work."
+            return points == 0
+                ? String(localized: "The new plane can fly next round.")
+                : String(localized: "Use Open or Add plane to put it to work.")
         }
         if case .add(let i) = draft.last, i == line.id, flight.seats - flight.tickets >= RouteEarnings.seatsPerPlane {
-            return "A plane is flying empty. Try Undo."
+            return String(localized: "A plane is flying empty. Try Undo.")
         }
         if rivalPlanes > 0, let estimate = flight.planes > 0 ? flight : after {
-            return "If rivals stay, you sell \(estimate.direct) of \(line.demand) direct tickets."
+            return String(localized: "If rivals stay, you sell \(estimate.direct) of \(line.demand) direct tickets.")
         }
-        if points == 0 { return "Estimates can change when other players lock." }
-        if company.openingFee(line) == nil { return "Reach one of these cities first. Tap the route list." }
-        if flight.planes == 3 { return "Three planes here. Pick another route or move one." }
-        if company.idle == 0 { return "Buy an idle plane or move one with •••." }
-        guard let after else { return "Pick a cheaper route or save cash this round." }
+        if points == 0 { return String(localized: "Estimates can change when other players lock.") }
+        if company.openingFee(line) == nil {
+            return String(localized: "Reach one of these cities first. Tap the route list.")
+        }
+        if flight.planes == 3 { return String(localized: "Three planes here. Pick another route or move one.") }
+        if company.idle == 0 { return String(localized: "Buy an idle plane or move one with •••.") }
+        guard let after else { return String(localized: "Pick a cheaper route or save cash this round.") }
         if flight.planes == 0 {
-            return "Pay once to open. Your plane flies every round."
+            return String(localized: "Pay once to open. Your plane flies every round.")
         }
-        if after.profit < flight.profit { return "An extra plane lowers profit on this route." }
-        if after.profit == flight.profit { return "Another plane here would earn no extra profit." }
-        if flight.connections > 0 { return "Connecting passengers pay on both flights." }
+        if after.profit < flight.profit { return String(localized: "An extra plane lowers profit on this route.") }
+        if after.profit == flight.profit { return String(localized: "Another plane here would earn no extra profit.") }
+        if flight.connections > 0 { return String(localized: "Connecting passengers pay on both flights.") }
         if after.direct > flight.direct {
             let extra = after.direct - flight.direct
-            return "Add a plane to carry \(extra) more passenger\(extra == 1 ? "" : "s")."
+            return extra == 1
+                ? String(localized: "Add a plane to carry one more passenger.")
+                : String(localized: "Add a plane to carry \(extra) more passengers.")
         }
-        return "Try another plane or open a new route."
+        return String(localized: "Try another plane or open a new route.")
     }
 
     private func control(_ title: String, detail: String, id: String, action: RouteAction, primary: Bool) -> some View {
@@ -548,11 +601,11 @@ extension RouteDesk {
     private func confirmation(_ report: RouteReport, after: RouteEarnings?, compact: Bool, short: Bool) -> some View {
         let instruction =
             table.board.completed == 0
-            ? "Tap a number to choose a route."
-            : "Last round \(signedMoney(table.board.reports[me].net)) · Use up to 2 actions."
+            ? String(localized: "Tap a number to choose a route.")
+            : String(localized: "Last round \(signedMoney(table.board.reports[me].net)) · Use up to 2 actions.")
         let estimate =
             draft.isEmpty && company.routes == 0
-            ? "Skip both actions" : "Est. $\(company.assets + report.net) assets"
+            ? String(localized: "Skip both actions") : String(localized: "Est. $\(company.assets + report.net) assets")
         return VStack(spacing: compact ? 4 : 8) {
             VStack(spacing: 2) {
                 Text(tip(report.lines[line.id], after: after))
@@ -591,7 +644,7 @@ extension RouteDesk {
                 .accessibilityIdentifier("Lock plan")
                 .keyboardShortcut(.return, modifiers: .command)
                 .confirmationDialog(
-                    "Leave \(points) unused action\(points == 1 ? "" : "s")?", isPresented: $confirmSkip,
+                    "End your turn with \(points) left?", isPresented: $confirmSkip,
                     titleVisibility: .visible
                 ) {
                     Button("Lock anyway") { submit() }
@@ -612,14 +665,15 @@ extension RouteAction {
     var caption: String {
         switch self {
         case .fly(let i): RouteLine.all[i].label
-        case .pass: "Pass"
-        case .open(let i): "Open " + RouteLine.all[i].label
-        case .buy: "Buy plane"
+        case .pass: String(localized: "Pass")
+        case .open(let i): String(localized: "Open ") + RouteLine.all[i].label
+        case .buy: String(localized: "Buy plane")
         case .add(let i): "+1 " + RouteLine.all[i].label
         case .move(let i, let j):
-            j.map { "Move to " + RouteLine.all[$0].label } ?? "Park from " + RouteLine.all[i].label
-        case .close(let i): "Close " + RouteLine.all[i].label
-        case .hub(let city): "Hub at " + city.code
+            j.map { String(localized: "Move to ") + RouteLine.all[$0].label } ?? String(localized: "Park from ")
+                + RouteLine.all[i].label
+        case .close(let i): String(localized: "Close ") + RouteLine.all[i].label
+        case .hub(let city): String(localized: "Hub at ") + city.code
         }
     }
 }

@@ -5,6 +5,7 @@ enum Command: Sendable {
     case new(Level)
     case sameDevice
     case resume(String)
+    case hide(String)
     case place(Stamp, Int)
     case rematch
     case nearby(GameKind)
@@ -95,7 +96,7 @@ final class Engine: @unchecked Sendable {
                 self.radio?.outgoing == true || self.room?.organizing == true
             {
                 self.exitGame()
-                self.note = "Purchase access changed. You can still join a nearby game."
+                self.note = String(localized: "Purchase access changed. You can still join a nearby game.")
             }
             self.render()
         }
@@ -114,7 +115,8 @@ final class Engine: @unchecked Sendable {
             } else {
                 if nearby { disconnect() }
                 note =
-                    (error as? GameError)?.errorDescription ?? "Couldn’t save or load this game. Reopen it from Home."
+                    (error as? GameError)?.errorDescription
+                    ?? String(localized: "Couldn’t save or load this game. Reopen it from Home.")
             }
         }
         render()
@@ -200,9 +202,9 @@ final class Engine: @unchecked Sendable {
             disconnect()
             if current == nil {
                 try connect()
-                note = "Invitation ended."
+                note = String(localized: "Invitation ended.")
             } else {
-                note = "The other player left. Reconnect when both players are ready."
+                note = String(localized: "The other player left. Reconnect when both players are ready.")
             }
         case .message(let message):
             guard var session else { throw GameError.invalid }
@@ -211,19 +213,19 @@ final class Engine: @unchecked Sendable {
             if let reply { try radio.send(reply) }
             if current?.pending == false { radio.acknowledged() }
             if session.phase == .starting || session.phase == .playing { radio.lock() }
-            note = message == .noRematch ? "Rematch declined." : ""
+            note = message == .noRematch ? String(localized: "Rematch declined.") : ""
         case .lost:
             disconnect()
             if let current {
                 if !current.finished || current.pending { try connect() }
             } else {
                 try connect()
-                note = "Connection lost. Invite again when both players are ready."
+                note = String(localized: "Connection lost. Invite again when both players are ready.")
             }
         case .problem(.timeout) where current == nil:
             disconnect(.decline)
             try connect()
-            note = "Invitation timed out."
+            note = String(localized: "Invitation timed out.")
         case .problem(let error): throw error
         }
     }
@@ -311,9 +313,20 @@ final class Engine: @unchecked Sendable {
             if !nearby { try connect() }
         case .new(let level): try start(Match(level))
         case .sameDevice: try start(Match(playerOne: .black))
+        case .hide(let id):
+            guard current == nil, room == nil, !nearby,
+                let index = library.games.firstIndex(where: { $0.id == id && !$0.finished && !$0.hidden }),
+                let bytes = Bytes(hex: id)
+            else { return }
+            try store.setHidden(true, id: bytes)
+            library.games[index].hidden = true
+            note = ""
         case .resume(let id):
             guard let bytes = Bytes(hex: id) else { throw GameError.damaged }
             let game = try store.loadRecord(bytes)
+            if library.games.contains(where: { $0.id == id && $0.hidden }) {
+                try store.setHidden(false, id: bytes)
+            }
             if case .route(let saved) = game {
                 try openRoute(saved)
                 return
@@ -381,7 +394,7 @@ final class Engine: @unchecked Sendable {
         case .pause:
             if nearby && !playable {
                 disconnect(.leave)
-                note = "Reconnect when both players are ready."
+                note = String(localized: "Reconnect when both players are ready.")
             }
         case .branch:
             if nearby, radio == nil, let match, !match.board.finished {

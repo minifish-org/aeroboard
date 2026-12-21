@@ -34,12 +34,18 @@ Your first flight builds Bangkok for $3 and takes your score to $3. If you then 
 
 All comparisons use exact shares. Before a route fills, at most two planes are present. During and after the round that fills it each of the four companies can send at most one more. Sixty units per dollar divide evenly among all possible plane counts from one to six. Only the displayed amounts round to cents. The scoreboard uses the exact sum, so rounded components can differ by a cent.
 
+## Reviewing a round
+
+Once everyone has played, the map shows all new flights together. On one device the public result replaces the handoff to P1. Nearby players see the flights on their own maps. **Standings** keeps the previous round available. Reduce Motion shows the planes in place.
+
+For example, if all four players choose Hong Kong–Bangkok on the first turn, six passengers generate $12. Each airline has one of four planes and receives $3. Each also pays $3 for Bangkok, so everyone’s net change is $0. The split includes previous operators even when they passed or flew elsewhere this round. A fare change is separate from any new airport fee.
+
 ## The two endings
 
 1. **All passengers seated.** Resolve the entire last round and end as soon as nobody on the map is waiting. Late competition submitted in that round counts.
 2. **Everyone passed.** End when all airlines explicitly pass in the same round, even if some passengers still need seats. Earlier passes have no effect on this condition.
 
-There is no round countdown. Every non-pass creates permanent capacity for waiting passengers or uses an airline's one chance to enter a filled line. Both opportunities are finite. A new game or rematch starts from Hong Kong with a fresh board. An older result remains available in Resume.
+There is no round countdown. Every non-pass creates permanent capacity for waiting passengers or uses an airline's one chance to enter a filled line. Both opportunities are finite. A new game or rematch starts from Hong Kong with a fresh board. An older result remains available under **Options → Manage saved games → Other saves**.
 
 ## Map order
 

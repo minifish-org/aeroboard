@@ -3,21 +3,22 @@ import SwiftUI
 extension RouteOffer {
     var action: String {
         switch kind {
-        case .open: "Send plane"
-        case .add: "Add plane"
-        case .compete: "Compete"
-        case .alreadyServing, .missingAirports: "Unavailable"
+        case .open: String(localized: "Send plane")
+        case .add: String(localized: "Add plane")
+        case .compete: String(localized: "Compete")
+        case .alreadyServing, .missingAirports: String(localized: "Unavailable")
         }
     }
 
     var airportLabel: String {
-        missing.isEmpty ? "Airports paid" : missing.map(\.code).joined(separator: " + ")
+        missing.isEmpty ? String(localized: "Airports paid") : missing.map(\.code).joined(separator: " + ")
     }
 
     var reason: String {
         switch kind {
-        case .alreadyServing: "Everyone has a seat. You already fly this route."
-        case .missingAirports: "Everyone has a seat. Reach \(airportLabel) on a route with waiting passengers first."
+        case .alreadyServing: String(localized: "Everyone has a seat. You already fly this route.")
+        case .missingAirports:
+            String(localized: "Everyone has a seat. Reach \(airportLabel) on a route with waiting passengers first.")
         default: ""
         }
     }
@@ -28,7 +29,7 @@ struct FlightControls: View {
     let room: RouteScreen
     let table: RouteTable
     let line: RouteLine
-    let compact, wide: Bool
+    let compact, wide, revealing: Bool
     let openList: () -> Void
     let sendPlane: (RouteTurn) -> Void
 
@@ -45,8 +46,10 @@ struct FlightControls: View {
                 if let locked, locked != .fly(line.id) {
                     let message =
                         locked == .pass
-                        ? "If everyone passes, the game ends with the scores above."
-                        : "Your plane is on its way to \(locked.caption). All choices are revealed together."
+                        ? String(localized: "If everyone passes, the game ends with the scores above.")
+                        : String(
+                            localized:
+                                "Your plane is on its way to \(locked.caption). All choices are revealed together.")
                     Text(message)
                         .font(.label(15)).foregroundStyle(Color.pine)
                         .fixedSize(horizontal: false, vertical: true)
@@ -71,8 +74,9 @@ struct FlightControls: View {
             .overlay { RoundedRectangle(cornerRadius: 19).strokeBorder(Color.edge) }
             if let locked {
                 let ready = table.locked.filter { $0 }.count
-                let name = locked == .pass ? "You passed" : "Sent to \(locked.caption)"
-                let status = "\(name) · \(ready)/\(room.count) ready"
+                let name =
+                    locked == .pass ? String(localized: "You passed") : String(localized: "Sent to \(locked.caption)")
+                let status = String(localized: "\(name) · \(ready)/\(room.count) ready")
                 Label(status, systemImage: "lock.fill")
                     .font(.label(16)).foregroundStyle(Color.pine)
                     .lineLimit(1).minimumScaleFactor(0.75)
@@ -114,13 +118,27 @@ struct FlightControls: View {
                 .buttonStyle(Press()).font(.label(17)).lineLimit(1).minimumScaleFactor(0.75)
             }
             Text(
-                locked == .pass
-                    ? "If play continues, you can fly next round." : "Game ends when all pass or no one is waiting."
+                footer
             )
             .font(.label(compact ? 12 : 13)).foregroundStyle(Color.mutedInk)
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("Route endings")
         }
+    }
+
+    private var footer: String {
+        if locked == .pass { return String(localized: "If play continues, you can fly next round.") }
+        if revealing, locked == nil,
+            let flight = table.board.lastFlights.first(where: {
+                $0.operators.count > 1 && $0.operators.contains(me)
+            })
+        {
+            return String(
+                localized:
+                    "\(flight.after.line.label) · Your share \(flight.after.fares(me).description) of \(flight.pool.description). Tap the scores for details."
+            )
+        }
+        return String(localized: "Game ends when all pass or no one is waiting.")
     }
 
     private func heading(_ market: RouteMarket) -> some View {
@@ -154,12 +172,14 @@ struct FlightControls: View {
             }
             HStack(spacing: 7) {
                 if market.total == 0 {
-                    Text(table.board.completed == 0 && locked == nil ? "Tap a number to choose" : "No flights yet")
+                    Text(
+                        table.board.completed == 0 && locked == nil
+                            ? String(localized: "Tap a number to choose") : String(localized: "No flights yet"))
                 } else {
                     Image(systemName: "airplane")
                     ForEach(market.planes.indices, id: \.self) { seat in
                         if market.planes[seat] > 0 {
-                            let name = seat == me ? "You" : "P\(seat + 1)"
+                            let name = seat == me ? String(localized: "You") : "P\(seat + 1)"
                             Text("\(name) ×\(market.planes[seat])").foregroundStyle(Color.airline(seat))
                         }
                     }
@@ -179,15 +199,15 @@ struct FlightControls: View {
             return "P\(i + 1) \(change.signed)"
         }
         let airports = offer.missing.map { "\($0.name) $\($0.fee)" }.joined(separator: " + ")
-        let fee = airports.isEmpty ? "No airport fees" : airports
+        let fee = airports.isEmpty ? String(localized: "No airport fees") : airports
         let hint = losses.isEmpty ? fee : losses.joined(separator: "  ·  ")
         return VStack(spacing: compact ? 4 : 7) {
             HStack(spacing: 2) {
-                cell("New fares", offer.faresGained.description)
+                cell(String(localized: "New fares"), offer.faresGained.description)
                 Text("−")
-                cell(offer.missing.isEmpty ? "Airports" : offer.airportLabel, "$\(offer.fee)")
+                cell(offer.missing.isEmpty ? String(localized: "Airports") : offer.airportLabel, "$\(offer.fee)")
                 Text("=")
-                cell("Est. change", offer.change.signed, total: true)
+                cell(String(localized: "Est. change"), offer.change.signed, total: true)
             }
             .padding(.vertical, compact ? 6 : 9).padding(.horizontal, 4)
             .background(Color.mint, in: .rect(cornerRadius: 12))

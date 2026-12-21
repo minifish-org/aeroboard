@@ -48,6 +48,18 @@ struct RouteMarket: Equatable, Sendable {
     }
 }
 
+/// The same route can change an incumbent's score even when they passed
+/// or flew elsewhere. Include every operator, not just this round's pilots.
+struct RouteChange: Equatable, Identifiable, Sendable {
+    let before, after: RouteMarket
+    let pilots: [Int]
+    var id: Int { after.line.id }
+    var operators: [Int] { after.planes.indices.filter { after.planes[$0] > 0 } }
+    var pool: RouteMoney { RouteMoney(dollars: after.seated * RouteMarket.price) }
+
+    func change(for seat: Int) -> RouteMoney { after.fares(seat) - before.fares(seat) }
+}
+
 /// A quote reads only the last public map. The controls, replay and live
 /// orders use the same eligibility check, even for a remote two-airport start.
 struct RouteOffer: Sendable {
