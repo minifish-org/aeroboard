@@ -1,126 +1,66 @@
-# AeroBoard 1.1 release checklist
+# Release checklist
 
-Build 13 reached [internal TestFlight](validation.md#build-13-distribution) for iOS, iPadOS and macOS on 21 December 2026. It adds Simplified Chinese, sound effects and a shorter Resume list. AeroRoute now shows simultaneous flights and a breakdown of each airline’s fares and fees. Build 11 and later share the same Nearby lobby. See [Mac save migration](validation.md#importing-saved-games) for libraries from before build 9.
+## Store record
 
-Both platforms use one App Store Connect record. Internal TestFlight distribution remains manual for the existing group. On 20 December 2026 we [submitted build 12](validation.md#app-store-submissions) with the first purchase on mobile and the app alone on Mac. On 21 December the mobile 1.0 version was available and we [submitted mobile 1.1 (13)](validation.md#build-13-app-review) with [automatic release after approval](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option/). Mac 1.0 remained in the review queue. Mac 1.1 went to internal TestFlight only. The local Xcode catalog remains separate from the App Store Connect product.
+Use the existing App Store Connect record **6849515137** for both platforms. The bundle ID and SKU are `org.minifish.aeroboard`. Check the version and build in the [Xcode project](../AeroBoard.xcodeproj/project.pbxproj). Assign a fresh build number to a new binary. Manage mobile and Mac versions separately.
 
-## Product
-
-| Setting | Value |
+| Setting | Reference |
 | --- | --- |
-| App Store name | AeroBoard: Travel Board Games |
-| Installed name | AeroBoard |
-| App Store Apple ID | `6849515137` |
-| Bundle ID and SKU | `org.minifish.aeroboard` |
+| English (US) | AeroBoard: Travel Board Games · Tabletop games for travelers |
+| Simplified Chinese | AeroBoard：旅行桌游 · 黑白棋、海战棋与航线争夺战 |
 | Categories | Games / Board / Strategy |
-| Version | 1.1 (13) |
-| iOS and iPadOS | Free download with one optional purchase |
-| Availability | 141 storefronts selected at submission. Local rating and distribution rules apply. |
-| macOS | Permanently free, no purchase UI, StoreKit observer or receipt requirement |
-| One iOS non-consumable | `org.minifish.aeroboard.full` |
-| In-App Purchase Apple ID | `6849515559` |
-| Purchase availability | 141 storefronts selected, with 175 regional prices. New storefronts require a separate decision. |
-| Reference name | Full Game |
-| US base price | US$2.99 once. Let Apple set equivalent local prices and show StoreKit’s `displayPrice`. |
-| Display name | AeroBoard Full Game |
-| Description | Invite friends to Fleet Duel and AeroRoute. |
-| App Support | [AeroBoard support](https://github.com/minifish-org/aeroboard/blob/main/SUPPORT.md) |
-| Privacy policy | [AeroBoard privacy policy](https://raw.githubusercontent.com/minifish-org/aeroboard/main/apple/Privacy.txt) |
-| Simplified Chinese privacy policy | [AeroBoard 隐私政策](https://raw.githubusercontent.com/minifish-org/aeroboard/main/Sources/AeroBoard/Privacy-zh-Hans.txt) |
+| Mobile only | Full Game, non-consumable `org.minifish.aeroboard.full`, Apple ID **6849515559** |
+| Public URLs | [Support](https://github.com/minifish-org/aeroboard/blob/main/SUPPORT.md) · [English policy](https://raw.githubusercontent.com/minifish-org/aeroboard/main/apple/Privacy.txt) · [Chinese policy](https://raw.githubusercontent.com/minifish-org/aeroboard/main/Sources/AeroBoard/Privacy-zh-Hans.txt) |
 
-Use the iPhone and iPad build for the purchase. Keep each [localized purchase description](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) within 45 characters. Friends playing together do not need Family Sharing. One Mac or one unlocked mobile device invites up to three mobile guests. The mobile purchase does not transfer to the guests’ accounts. Keep the mobile app and Mac version in the [same app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/) when distributing both through Apple.
+- Verify agreements, tax, banking, team, [rights](../RIGHTS.md), icon, age rating, contact, accessibility, data practices and [privacy manifest](../apple/PrivacyInfo.xcprivacy). Answer [export compliance](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/) from the actual dependencies, including Apple TLS, Security and CryptoKit. Check public URLs signed out and compare both policies byte-for-byte with the archive.
+- Check the [access model](nearby.md#access), localized prices and [purchase metadata](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) including the 45-character description limit. Compare app and purchase storefronts individually. The December 2026 submission used free downloads, a US$2.99 mobile base price and 141 selected storefronts for each. Regional price counts do not establish availability. Decide separately on new storefronts.
+- Capture current gameplay at [Apple’s accepted sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) for iPhone, iPad and Mac. Supply a separate purchase review image showing item and price. Exclude peer names, codes, personal data and test indicators. For previous listing copy and bilingual notes, run `git show 62e7c97:docs/release.md`.
 
-## English listing
+## Archive and verify
 
-**Name** — AeroBoard: Travel Board Games
+Run the relevant [validation checks](validation.md), including mobile checkout for a mobile release. Use the **AeroBoard** scheme for ordinary builds, App Store sandbox and distribution. Keep the [local catalog](../apple/AeroBoard.storekit) confined to Purchases and the isolated tests.
 
-**Subtitle** — Tabletop games for travelers
-
-**Keywords** — reversi,board,strategy,travel,offline,nearby,friends,airlines,ships,pass and play
-
-**Promotional text**
-
-Share a board or play on your own screens. One person can invite the whole table, even when nobody has an internet connection.
-
-**Description for iPhone and iPad**
-
-Bring three tabletop games along for the trip. Play on the same device or connect nearby over Wi-Fi. No game accounts, ads or subscriptions.
-
-Reversi is free. Flip discs against a friend on one screen, play on separate devices or challenge the built-in computer opponent.
-
-In Fleet Duel, hide three ships and take turns firing across two private charts. A ripple tells you a ship is close.
-
-In AeroRoute, two to four players compete for passengers across twelve cities. Choose one flight or pass. Everyone reveals their plans together. Share a device or play Nearby.
-
-Join a friend’s invitation to any game for free. One optional purchase lets you invite friends to Fleet Duel and AeroRoute and start AeroRoute on a shared device. A Mac with AeroBoard can also invite you for free.
-
-Games save on each device. To resume a shared game, bring the same players and devices back together. Nearby needs Wi-Fi and Local Network access. Buy or restore the full game while connected to the App Store.
-
-**Mac listing**
-
-Use the same introduction and game descriptions. Replace the final two paragraphs with the following.
-
-All three games are free on Mac. Invite friends using iPhone, iPad or Mac, including friends using the free mobile version. Play Reversi or AeroRoute on the same Mac, or give everyone a private screen with Nearby.
-
-Games save on each device. To resume a shared game, bring the same players and devices back together. Nearby needs Wi-Fi and Local Network access.
-
-## Version 1.1 listing
-
-The primary language remains English (US). The Simplified Chinese name is **AeroBoard：旅行桌游** and the subtitle is **黑白棋、海战棋与航线争夺战**. Keep the original screenshot sets for iPhone and iPad until localized replacements are available.
-
-### What’s new
-
-- Play in English or Simplified Chinese. AeroBoard follows your preferred language.
-- Hear discs flip, shots land and planes take off. Turn sound effects on or off in Options.
-- Resume shows up to three recent games. If you have just one, it opens right away. Find older games and results under Options → Manage saved games.
-- In AeroRoute, watch everyone’s flights appear together and see how shared fares and airport fees affected each player’s score.
-
-### 此版本的新增内容
-
-- 新增简体中文，游戏会根据设备的语言偏好显示中文或英文。
-- 落子、翻棋、开火和飞机起飞都有了音效。可在首页的“选项”里开关游戏音效。
-- “继续游戏”最多显示三局，只有一局时点一下就能接着玩。旧对局和已结束的比赛仍可在“选项”中的“管理存档”里找到。
-- 航线争夺战会同时揭晓各家的航班。回合结束后，可以查看每家的票款分成、机场费用和得分变化。
-
-## Review notes for the shared lobby build
-
-No game login or demo account is required. On the initial screen choose Reversi → Play AI for a solo game, or Same device for two people. Help → Privacy policy opens the bundled policy offline.
-
-On iPhone or iPad, select Fleet Duel or AeroRoute → Unlock both games. The single non-consumable unlocks both games. Check the price, purchase once and choose Start playing. Nearby now allows invitations to both games, and AeroRoute shows Same device. Relaunch to verify persistence. A previous purchaser can open the same sheet and choose Restore purchases. Mac always includes all modes and has no purchase screen.
-
-For the guest path, use a second mobile device without the purchase. Install the shared lobby build on both devices, enable Wi-Fi and allow Local Network access. On a Mac or unlocked mobile device open AeroRoute → Nearby. On the free device open Reversi → Nearby. The inviter selects the temporary name from the guest’s screen. Check that both devices display AeroRoute, compare all 12 code characters in person and confirm on both screens. Fleet Duel needs one guest. In AeroRoute invite one to three guests, then select Start with the displayed player count. Guests can finish the game, resume and vote on a rematch. There is no receipt exchange or account linking.
-
-### Mac incoming connections
-
-Keep the reason for [Incoming Connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.server) in both **App Review Information → Notes** and **App Sandbox Information → com.apple.security.network.server**. [Radio](../Sources/AeroBoardCore/Radio.swift) uses `NWListener` to advertise `_aeroboard._tcp` over Bonjour and accept incoming TLS connections from other players during Nearby discovery and reconnection. The inviting device initiates the connection. The receiving Mac responds over the same TCP connection and the players exchange moves. Discovery stops after pairing for a duel or on leaving Nearby. Home, Play AI and Same device do not start a listener.
-
-To test the Mac as the receiver, no purchase is needed.
-
-1. Enable Wi-Fi, allow Local Network access and select **Reversi → Nearby** on both devices.
-2. Leave the Mac waiting. On the other device choose **Invite** next to the Mac's temporary name.
-3. Check that the Mac shows **Invitation from**, Reversi and the same 12 characters as the other device. If they match, choose **Accept & verify** on Mac and **Codes match** on the inviter. Play one move and check both boards. For a test without a new save, decline before confirming.
-
-## Archive and submit
-
-1. Verify rights, icon, age rating, country availability, support contact, privacy responses, accessibility answers and export compliance. The app uses Apple TLS and CryptoKit for identity, signatures and commitments. Complete Apple’s encryption questionnaire before setting any exemption flag. The support page accepts public reports. Confirm the [contact information required in each storefront](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) before submission.
-2. Check the explicit bundle identifier, developer agreements, tax and banking setup. Choose the distribution team in Xcode. Reuse the existing app and mobile non-consumable. Verify their prices and localization. App availability for public release is a separate decision from purchase availability. Configure mobile and macOS versions separately. Do not load the Xcode test catalog in the App Store sandbox.
-3. Run the [test commands](../README.md#verification), including `scripts/test-ios.sh checkout`. Review [measured results](validation.md) and repeat the hardware checks below. For an interactive local transaction choose the Purchases scheme with an iPhone or iPad simulator. The normal AeroBoard scheme has no test storefront.
-4. Use Product → Archive with **AeroBoard**, Release, and the generic iOS and Mac destinations. Alternatively run the commands below with a development team and installed signing profiles. Keep the output directory private and outside Git. Use the standard file creation mask `022` for both archiving and exporting. A restrictive mask such as `077` can make the Mac signature resources unreadable to other users and cause upload error 90255.
+Choose **Product → Archive** for the generic destination, or set `TEAM_ID` and run this from the repository root with installed signing profiles. Set `platform` to `iOS` or `macOS` per archive. Use `umask 022` during both archive and export inside a private directory. A `077` mask previously left `_CodeSignature/CodeResources` unreadable to other users and caused upload error 90255.
 
 ```sh
 (
-umask 022
-mkdir -p -m 700 .build/distribution
-for platform in iOS macOS; do
+  set -eu
+  umask 022
+  platform=iOS
+  mkdir -p .build
+  out=$(mktemp -d "$PWD/.build/distribution.XXXXXXXX")
+  archive="$out/AeroBoard-$platform.xcarchive"
+  git ls-files -z Sources apple AeroBoard.xcodeproj | xargs -0 shasum -a 256 > "$out/inputs.sha256"
   xcodebuild -jobs 2 -project AeroBoard.xcodeproj -scheme AeroBoard \
     -configuration Release -destination "generic/platform=$platform" \
-    -derivedDataPath ".build/apple/StoreArchives-$platform" \
-    -archivePath "$PWD/.build/distribution/AeroBoard-$platform.xcarchive" \
+    -derivedDataPath "$out/DerivedData" -archivePath "$archive" \
     "DEVELOPMENT_TEAM=$TEAM_ID" CODE_SIGN_STYLE=Automatic archive
-done
+  shasum -a 256 -c "$out/inputs.sha256"
+  app="$archive/Products/Applications/AeroBoard.app"
+  binary="$app/AeroBoard"
+  if [ "$platform" = macOS ]; then binary="$app/Contents/MacOS/AeroBoard"; fi
+  codesign --verify --deep --strict "$app"
+  codesign -d --entitlements - --xml "$app"
+  xcrun lipo -archs "$binary"
+  xcrun dwarfdump --uuid "$binary" "$archive/dSYMs/AeroBoard.app.dSYM"
+  xcrun otool -L "$binary"
+  echo "$archive"
 )
 ```
 
-5. Validate and distribute through Organizer with App Store Connect signing. Use a fresh build number for a new binary. The [internal group](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) uses manual distribution. Add each processed build separately. On devices, test a free guest joining a Mac before buying. Then verify a [TestFlight sandbox purchase](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testing-subscriptions-and-in-app-purchases-in-testflight/), restore on a second device, relaunch offline, refund, approval and guest reconnect. Keep the Mac free even with a different Apple Account. Check clean installs, a migrated Mac library, iPad rotation and three- and four-device groups. Airplane-mode claims need the physical verification described in [validation](validation.md).
-6. Capture current gameplay at [accepted display sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), including large iPhone, 13-inch iPad and Mac. Use a separate [review screenshot](https://developer.apple.com/help/app-store-connect/reference/in-app-purchases-and-subscriptions/in-app-purchase-information/) showing the purchase item and price. Keep temporary names, pairing codes, personal data and test-only indicators out of public screenshots.
-7. Verify support and privacy URLs without signing in. Submit the [first purchase with the mobile version](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase). Uploading, submitting for review and releasing to the public are separate actions.
+- Match the recorded inputs to the release commit, binary UUIDs to dSYMs, and processed [Info.plist](../apple/Info.plist) to the intended ID, version, minimum OS, orientations, device families and Bonjour service. Check arm64 on mobile and arm64 plus x86_64 on Mac.
+- Check covers, app icon, policy texts, both localized Local Network descriptions, Simplified Chinese strings including dynamic city names and format arguments, and byte-identical [sounds](../Sources/AeroBoard/Sounds). Verify the privacy manifest covers preferences, file timestamps and uptime.
+- Exclude XCTest, StoreKitTest, `.storekit`, test transactions, `.testing`, `AEROBOARD_SAVES`, `AEROBOARD_TEST_ACCESS`, `AEROBOARD_TEST_HOST` and local signing secrets. Only mobile contains the purchase ID. Mac must omit StoreKit and include the migration plist and [sandbox entitlements](../apple/AeroBoard-macOS.entitlements) for network client, server and read-only user-selected files.
+
+## Review and distribution
+
+1. Validate and upload through Organizer. For CLI uploads use `xcodebuild -exportArchive` with a private export options plist, `method=app-store-connect`, `destination=upload` and `manageAppVersionAndBuildNumber=false`. Verify processing and compliance separately.
+2. For internal testing, [manually add each requested build](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) to **AeroBoard Internal**. Check **Testing**, then verify the installed app’s version, receipt, signature, UUIDs and preserved library. Test a free guest first. Use the [TestFlight sandbox](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testing-subscriptions-and-in-app-purchases-in-testflight/) for purchase, approval, restore on another device with the same account, offline relaunch, refund and guest reconnect. Record [device evidence](validation.md#physical-checks) separately.
+3. Give reviewers the [play steps](../README.md#play), including solo play without login, **How to play → Privacy policy**, mobile buy/restore and a free cross-game invitation. For Mac include the incoming connection explanation below in both **App Review Information → Notes** and **App Sandbox Information → com.apple.security.network.server**.
+4. For each intended platform, verify the selected build, review items and release option. Check the review submission and subsequent public storefront independently of upload and TestFlight status.
+
+### Mac incoming connections
+
+[Incoming Connections](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.network.server) lets [NWListener](../Sources/AeroBoardCore/Radio.swift) accept another player’s TLS connection during Nearby discovery or recovery. The inviter initiates the connection and both sides send moves on it. Home, Play AI and Same device never listen.
+
+Leave the Mac waiting in **Reversi → Nearby** and invite it from another device. Verify the incoming game, name and code on the Mac. Decline before confirming to avoid a save, or confirm on both devices and compare the first move. Use `lsof -nP -a -p "$pid" -iTCP` to check for the listener while waiting and its disappearance on returning Home.
